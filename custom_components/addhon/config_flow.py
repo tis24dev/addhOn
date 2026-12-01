@@ -21,7 +21,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .client.transport.auth import MFAChallengeRequired, MFACodeInvalid
-from .client.transport.values import AUTH_BACKEND_SALESFORCE
+from .client.transport.values import AUTH_BACKEND_CIAM, AUTH_BACKEND_SALESFORCE
 from .const import (
     CONF_AUTH_BACKEND,
     CONF_AUTH_DIAGNOSTICS,
@@ -252,6 +252,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             credentials = {
                 "email": user_input["email"],
                 "password": user_input["password"],
+                # A new entry signs in as the hOn app 2.30.7 does (owner's decision of
+                # 2026-12-01, after two live sign-ins: apk2/analysis/
+                # repo-esterni-2026-11-27/E-ciam-login.md sections 7 and 9).
+                CONF_AUTH_BACKEND: AUTH_BACKEND_CIAM,
             }
             _LOGGER.debug(
                 "ConfigFlow debug: submit user step for account %s",
@@ -340,11 +344,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             auth_diagnostics = bool(
                 user_input.get(CONF_AUTH_DIAGNOSTICS, False)
             )
-            data = {"email": email, "password": user_input["password"]}
-            if CONF_AUTH_BACKEND in reauth_entry.data:
-                # The entry's sign-in survives the reauth (and its 2FA step, which
-                # keeps this mapping): a CIAM entry signs in again through the CIAM.
-                data[CONF_AUTH_BACKEND] = reauth_entry.data[CONF_AUTH_BACKEND]
+            # A reauth moves the entry to the CIAM sign-in, as a new entry signs in
+            # (decision of 2026-12-01); its 2FA step keeps this mapping. Entries that
+            # never need a reauth stay on Salesforce while their refresh holds.
+            data = {
+                "email": email,
+                "password": user_input["password"],
+                CONF_AUTH_BACKEND: AUTH_BACKEND_CIAM,
+            }
             try:
                 info = await validate_input(
                     self.hass,

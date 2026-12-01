@@ -110,6 +110,6 @@ MOBILE_ID = "addhon"
 CIAM_URL = f"{API_URL}/ciam"
 
 # Which sign-in an entry uses, read from its data (`auth_backend`). Salesforce stays
-# the default; no flow writes "ciam" yet.
+# the default for an entry without the key; new entries and reauths write "ciam".
 AUTH_BACKEND_SALESFORCE = "salesforce"
 AUTH_BACKEND_CIAM = "ciam"

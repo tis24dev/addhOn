@@ -225,7 +225,8 @@ CONF_ENABLE_EXPERIMENTAL = "enable_experimental"
 # before credentials are validated or persisted.
 CONF_AUTH_DIAGNOSTICS = "auth_diagnostics"
 # Entry data: which sign-in the entry uses ("salesforce" when absent, or "ciam";
-# client/transport/values.py). No flow writes it yet: the CIAM sign-in stays off.
+# client/transport/values.py). New entries and reauths write "ciam" (decision of
+# 2026-12-01); entries without the key stay on Salesforce.
 CONF_AUTH_BACKEND = "auth_backend"
 
 # --- Air conditioner attributes -----------------------------------------------

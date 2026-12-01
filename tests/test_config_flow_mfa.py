@@ -256,7 +256,7 @@ class MfaFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("2fa", result["step_id"])
         self.assertEqual(1, client.sent)  # entering the step sends the code
         self.assertEqual(
-            {"email": "P@x.com", "password": "p"},
+            {"email": "P@x.com", "password": "p", "auth_backend": "ciam"},
             flow._mfa_data,
         )
 
@@ -304,7 +304,8 @@ class MfaFlowTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual("create_entry", result["type"])
         self.assertEqual(
-            {"email": "p@x.com", "password": "secret", "refresh_token": "RT-OK"},
+            {"email": "p@x.com", "password": "secret", "auth_backend": "ciam",
+             "refresh_token": "RT-OK"},
             result["data"],
         )
         self.assertEqual(["12345"], client.submitted)
@@ -377,7 +378,8 @@ class MfaFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("abort", result["type"])
         self.assertEqual("reauth_successful", result["reason"])
         self.assertEqual(
-            {"email": "person@example.com", "password": "newpass", "refresh_token": "RT-RE"},
+            {"email": "person@example.com", "password": "newpass", "auth_backend": "ciam",
+             "refresh_token": "RT-RE"},
             flow.calls["update"]["data"],
         )
 

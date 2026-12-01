@@ -52,10 +52,12 @@ the notes were generated automatically carry a link to their diff instead of a s
   refused for too many requests the next one waits 1 minute, then 2, 4, 8 and up to 15,
   until one succeeds. A poll that meets a rate limit stops there instead of retrying
   three times per appliance.
-- **Groundwork for the hOn app's current sign-in (CIAM)**: the official app no longer
-  signs in the way addhOn does today. addhOn now carries the app's new sign-in next to
-  the current one, unused: no entry switches to it, and nothing changes for anyone. It
-  will be turned on only after a live test.
+- **New setups and re-authentications sign in the way the hOn app does today**: the
+  official app no longer signs in the way addhOn has so far. A new setup, and any
+  re-authentication, now uses the app's current sign-in; tested live, appliances,
+  realtime updates and session renewal work the same. Existing setups keep the previous
+  sign-in until they need to re-authenticate, so nothing changes for them now. If a new
+  setup or a re-authentication fails, please report it with the error code shown.
 - **Haier washer-dryers (HQD platform) dry when started with a dry level**: the start
   carried the programme's default "dry programme" flag, off, whenever no drying time went
   with the level, and on such a machine that start washed only. The flag now follows the
