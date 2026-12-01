@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Wine cellar program per zone**: a cellar whose catalogue has programs gets one
+  program select per zone, with the standard programs and the presets, named as in
+  the hOn app. Choosing one starts it on that zone at its default temperature (a
+  preset's own temperature); the state is the program the zone reports.
 - **Wine cellar zone temperatures are set as the hOn app sets them**: a zone target
   went out through the cellar's settings, which the cloud accepts while the cellar
   refuses any temperature outside the programme it runs, so Home Assistant showed a

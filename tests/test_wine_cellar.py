@@ -27,10 +27,14 @@ from _golden import REPO, install_stubs  # noqa: E402
 
 install_stubs()
 
-from custom_components.addhon import number, switch  # noqa: E402
+from custom_components.addhon import number, select, switch  # noqa: E402
 from custom_components.addhon.client.engine.appliance import HonAppliance  # noqa: E402
 from custom_components.addhon.client.transport.api import HonApi  # noqa: E402
 from custom_components.addhon.const import APPLIANCE_WC, DOMAIN  # noqa: E402
+from custom_components.addhon.program_labels import (  # noqa: E402
+    COORDINATOR_ATTR,
+    ProgramLabels,
+)
 from custom_components.addhon.wine_cellar import (  # noqa: E402
     WINE_ZONES,
     WineProgram,
@@ -432,6 +436,86 @@ class ZoneSetpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             any("no startProgram programme for zone 2" in line for line in logs.output)
         )
+
+
+_DEMO_CODES = [
+    "sparkling",
+    "white",
+    "red",
+    "iot_whisky",
+    "iot_rose",
+]
+
+
+class ZoneProgramSelectTest(unittest.IsolatedAsyncioTestCase):
+    """One programme select per zone, STANDARD and IOT together (decision 5)."""
+
+    async def test_the_demo_cellar_gets_one_select_per_zone(self) -> None:
+        cellar = await _cellar()
+        selects = await cellar.entities(select)
+        self.assertEqual(
+            [f"{cellar.appliance_id}_wine_program", f"{cellar.appliance_id}_wine_program_zone2"],
+            [e._attr_unique_id for e in selects],
+        )
+        for entity in selects:
+            self.assertEqual(_DEMO_CODES, entity.options)
+
+    async def test_a_cellar_without_programmes_gets_none(self) -> None:
+        cellar = await _cellar(commands=_without_start_program())
+        self.assertEqual([], await cellar.entities(select))
+
+    async def test_the_state_is_the_zone_programme_from_the_shadow(self) -> None:
+        cellar = await _cellar({"prCode": "2", "prCodeZ2": "1"})
+        zone1 = await cellar.entity(select, "wine_program")
+        zone2 = await cellar.entity(select, "wine_program_zone2")
+        self.assertEqual(("white", "red"), (zone1.current_option, zone2.current_option))
+        cellar.shadow.pop("prCode")
+        self.assertIsNone(zone1.current_option)
+
+    async def test_a_standard_programme_starts_at_its_default(self) -> None:
+        cellar = await _cellar({"prCode": "3"})
+        zone1 = await cellar.entity(select, "wine_program")
+        await zone1.async_select_option("white")
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("startProgram", body["commandName"])
+        self.assertEqual("PROGRAMS.WC.WHITE", body["programName"])
+        self.assertEqual({"prCode": "2", "tempSel": "12"}, body["parameters"])
+        self.assertEqual({"programFamily": "[dashboard]"}, body["ancillaryParameters"])
+
+    async def test_a_preset_starts_at_its_fixed_temperature_on_its_zone_only(self) -> None:
+        cellar = await _cellar({"prCodeZ2": "3"})
+        zone2 = await cellar.entity(select, "wine_program_zone2")
+        await zone2.async_select_option("iot_whisky")
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("PROGRAMS.WC.IOT_WHISKY", body["programName"])
+        self.assertEqual({"prCodeZ2": "1", "tempSelZ2": "17"}, body["parameters"])
+        self.assertEqual({"programFamily": "[download]"}, body["ancillaryParameters"])
+
+    async def test_an_unknown_option_sends_nothing(self) -> None:
+        cellar = await _cellar()
+        zone1 = await cellar.entity(select, "wine_program")
+        with self.assertRaises(HomeAssistantError) as raised:
+            await zone1.async_select_option("rosso")
+        self.assertEqual("program_not_found", raised.exception.translation_key)
+        self.assertEqual([], cellar.connection.post_calls)
+
+    async def test_options_carry_the_catalogue_names(self) -> None:
+        # Named as the program select names programmes (`program_labels`, namespace
+        # WC); a code the catalogue does not name keeps its code.
+        cellar = await _cellar({"prCode": "1"})
+        setattr(
+            cellar.coordinator,
+            COORDINATOR_ATTR,
+            ProgramLabels({"WC": {"RED": "Red wines", "IOT_WHISKY": "Whisky"}}),
+        )
+        zone1 = await cellar.entity(select, "wine_program")
+        self.assertEqual("Red wines", zone1.options[2])
+        self.assertEqual("Whisky", zone1.options[3])
+        self.assertEqual("sparkling", zone1.options[0])
+        self.assertEqual("Red wines", zone1.current_option)
+        await zone1.async_select_option("Whisky")
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("PROGRAMS.WC.IOT_WHISKY", body["programName"])
 
 
 if __name__ == "__main__":

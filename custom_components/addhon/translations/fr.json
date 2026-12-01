@@ -1215,6 +1215,15 @@
           "fruit_and_veg": "Fruits et légumes"
         }
       },
+      "wine_program": {
+        "name": "Programme"
+      },
+      "wine_program_zone2": {
+        "name": "Programme zone 2"
+      },
+      "wine_program_zone3": {
+        "name": "Programme zone 3"
+      },
       "spin_speed": {
         "name": "Vitesse d'essorage"
       },

@@ -99,6 +99,7 @@ from .const import (
     APPLIANCE_IH,
     APPLIANCE_PROGRAM_GROUP,
     APPLIANCE_REF,
+    APPLIANCE_WC,
     APPLIANCE_WD,
     APPLIANCE_WM,
     CONF_ENABLE_DEBUG,
@@ -436,6 +437,30 @@ _CUSTOM_ENTITY_SOURCES: tuple[dict, ...] = (
         "tag": "select.my_zone_mode",
         "types": (APPLIANCE_REF, APPLIANCE_FR, APPLIANCE_FRE),
         "read": ("tempSelZ3",),
+    },
+    # The wine cellar's programme select, one per zone (`HonWineProgramSelect`). It
+    # reads the zone's programme code from the shadow and writes the zone's pair by
+    # name in a `startProgram` of the chosen programme, the pair alone.
+    {
+        "tag": "select.wine_program",
+        "types": (APPLIANCE_WC,),
+        "read": ("prCode",),
+        "write": ("prCode", "tempSel"),
+        "write_command": "startProgram",
+    },
+    {
+        "tag": "select.wine_program_zone2",
+        "types": (APPLIANCE_WC,),
+        "read": ("prCodeZ2",),
+        "write": ("prCodeZ2", "tempSelZ2"),
+        "write_command": "startProgram",
+    },
+    {
+        "tag": "select.wine_program_zone3",
+        "types": (APPLIANCE_WC,),
+        "read": ("prCodeZ3",),
+        "write": ("prCodeZ3", "tempSelZ3"),
+        "write_command": "startProgram",
     },
     # The four fridge mode switches (#93). One row each, keyed on the `switch.<key>` tag
     # -- the `<domain>.<unique_id suffix>` join key -- because a row filed under any other

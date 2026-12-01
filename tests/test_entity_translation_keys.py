@@ -296,6 +296,8 @@ def _collect_code_keys() -> dict[str, set[str]]:
         }
         | {d.translation_key for d in select._PROGRAM_OPTION_SELECTS}
         | {d.translation_key for d in select._AC_DIRECTION_SELECTS}
+        # The wine cellar's programme select, one per zone the module knows.
+        | {select.HonWineProgramSelect.key_for(zone) for zone in select.WINE_ZONES}
     )
     # The fridge preset buttons are one entity per download preset, and their keys are
     # generated from the same closed tuple the entities are (#93). Harvested from that

@@ -1215,6 +1215,15 @@
           "fruit_and_veg": "Fruit and vegetables"
         }
       },
+      "wine_program": {
+        "name": "Program"
+      },
+      "wine_program_zone2": {
+        "name": "Zone 2 program"
+      },
+      "wine_program_zone3": {
+        "name": "Zone 3 program"
+      },
       "spin_speed": {
         "name": "Spin speed"
       },

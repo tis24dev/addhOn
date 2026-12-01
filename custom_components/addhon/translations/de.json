@@ -1215,6 +1215,15 @@
           "fruit_and_veg": "Obst und Gemüse"
         }
       },
+      "wine_program": {
+        "name": "Programm"
+      },
+      "wine_program_zone2": {
+        "name": "Programm Zone 2"
+      },
+      "wine_program_zone3": {
+        "name": "Programm Zone 3"
+      },
       "spin_speed": {
         "name": "Schleuderdrehzahl"
       },

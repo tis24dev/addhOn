@@ -1215,6 +1215,15 @@
           "fruit_and_veg": "Groente en fruit"
         }
       },
+      "wine_program": {
+        "name": "Programma"
+      },
+      "wine_program_zone2": {
+        "name": "Programma zone 2"
+      },
+      "wine_program_zone3": {
+        "name": "Programma zone 3"
+      },
       "spin_speed": {
         "name": "Centrifugesnelheid"
       },

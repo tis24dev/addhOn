@@ -1215,6 +1215,15 @@
           "fruit_and_veg": "Fruta e legumes"
         }
       },
+      "wine_program": {
+        "name": "Programa"
+      },
+      "wine_program_zone2": {
+        "name": "Programa da zona 2"
+      },
+      "wine_program_zone3": {
+        "name": "Programa da zona 3"
+      },
       "spin_speed": {
         "name": "Velocidade de centrifugação"
       },
