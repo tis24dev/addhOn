@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A rule written for a setting as a plain value no longer stops the commands from
+  loading**: a rule in the cloud's command list whose entry for a setting is not written
+  as a table made the whole list fail to load, and the appliance came up without its
+  controls. That entry alone is now skipped, and the other rules keep working.
 - **Washers and washer-dryers show the programme's suggested detergent dose**: two new
   sensors, disabled by default, report the liquid and the powder detergent dose the
   programme catalogue suggests for the programme under way, or the one selected when none

@@ -67,6 +67,17 @@ class HonRuleSet:
     def _parse_rule(self, rule: dict[str, Any]) -> None:
         for param_key, params in rule.items():
             param_key = self._command.appliance.options.get(param_key, param_key)
+            if not isinstance(params, dict):
+                # A target parameter whose value is not a mapping carries no
+                # trigger -> data table: skip THIS entry instead of letting
+                # `.items()` abort the whole catalog (same guard as the trigger
+                # data in `_parse_conditions`).
+                _LOGGER.debug(
+                    "Rule on %s skipped: its value is %s, not a mapping",
+                    param_key,
+                    type(params).__name__,
+                )
+                continue
             for trigger_key, trigger_data in params.items():
                 self._parse_conditions(param_key, trigger_key, trigger_data)
 
