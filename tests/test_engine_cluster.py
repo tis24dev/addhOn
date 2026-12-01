@@ -7,7 +7,7 @@ golden (native output proven == pyhOn at checkpoint 5a) + behavioral pins.
 
 Covers: load_commands + sync on the real dump; send-path (prStr/programRules); a
 rich synthetic dataset (favourites, multi-program+ids, recover, zone>0,
-send_specific, program selection); rules on synthetic fixtures (incl. .triggers);
+program selection); rules on synthetic fixtures (incl. .triggers);
 Protocol.
 """
 from __future__ import annotations
@@ -216,10 +216,9 @@ def _native_snapshot() -> dict:
     az = NaAppliance(DictApi(_RICH_COMMANDS), dict(_INFO), zone=1)
     _run(az.load_commands())
     out["rich_zone1"] = _snap_appliance(az)
-    # send startProgram (prStr/programRules) + send_specific + only_mandatory
+    # send startProgram (prStr/programRules) + only_mandatory
     for label, fn in (("send_start", lambda c: c.send()),
-                      ("send_only_mandatory", lambda c: c.send(only_mandatory=True)),
-                      ("send_specific", lambda c: c.send_specific(["tempSel"]))):
+                      ("send_only_mandatory", lambda c: c.send(only_mandatory=True))):
         sapi = DictApi(_RICH_COMMANDS)
         ap = _build(NaAppliance, sapi)
         _run(fn(ap.commands["startProgram"]))
@@ -670,21 +669,6 @@ class ClusterBehaviorTest(unittest.TestCase):
                 )
             ],
             snap["send_start"],
-        )
-        self.assertEqual(
-            [
-                (
-                    "startProgram",
-                    {
-                        "prCode": "1",
-                        "prStr": "PROGRAMS.REF.SUPER_COOL",
-                        "tempSel": 5,
-                    },
-                    {"remoteActionable": "1"},
-                    "PROGRAMS.REF.SUPER_COOL",
-                )
-            ],
-            snap["send_specific"],
         )
 
     def test_legacy_category_program_send_payload_matches_exact_golden(self) -> None:

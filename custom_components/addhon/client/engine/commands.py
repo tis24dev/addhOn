@@ -734,13 +734,6 @@ class HonCommand:
         )
         params["dryProgFlag"] = "1" if drying else "0"
 
-    async def send_specific(self, param_names: list[str]) -> bool:
-        params: dict[str, str | float] = {}
-        for key, parameter in self._parameters.items():
-            if key in param_names or parameter.mandatory:
-                params[key] = parameter.value
-        return await self.send_parameters(params)
-
     async def _send_parameters(
         self,
         params: dict[str, str | float],
