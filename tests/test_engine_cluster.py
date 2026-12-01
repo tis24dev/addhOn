@@ -2223,5 +2223,41 @@ class AcShadowUnsyncedTest(unittest.TestCase):
         self.assertFalse(shadow_unsynced(None, "echoStatus"))
 
 
+class NonMappingTriggerDataTest(unittest.TestCase):
+    """A rule trigger whose data is not a mapping is skipped with a DEBUG line; the
+    catalog still loads and the other rules still apply (synthetic catalog)."""
+
+    def _attrs(self) -> dict:
+        return {
+            "parameters": {
+                "mode": _enum("cold", ["cold", "hot"]),
+                "fan": _enum("1", ["1", "2"]),
+                "temp": _range(default="20", lo="16", hi="30"),
+            },
+            "rules": {"r": _rule({
+                "temp": {
+                    "mode": {"hot": {"typology": "fixed", "fixedValue": "25"}},
+                    # Top-level trigger data that is not a mapping.
+                    "fan": "2",
+                    "$installationType": ["x"],
+                },
+                # Nested extra-condition data that is not a mapping either.
+                "fan": {"mode": {"hot": {"temp": None}}},
+            })},
+        }
+
+    def test_the_catalog_loads_and_the_valid_rule_applies(self) -> None:
+        logger = "custom_components.addhon.client.engine.rules"
+        with self.assertLogs(logger, level="DEBUG") as logs:
+            c = NaCommand("c", json.loads(json.dumps(self._attrs())), FakeAppliance())
+        c.parameters["mode"].value = "hot"
+        self.assertEqual(25, c.parameters["temp"].value)
+        skipped = [line for line in logs.output if "skipped" in line]
+        self.assertEqual(3, len(skipped))
+        self.assertTrue(all(line.startswith("DEBUG:") for line in skipped))
+        self.assertTrue(any("trigger fan data is str" in line for line in skipped))
+        self.assertTrue(any("trigger temp data is NoneType" in line for line in skipped))
+
+
 if __name__ == "__main__":
     unittest.main()

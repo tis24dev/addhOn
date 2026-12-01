@@ -77,6 +77,18 @@ class HonRuleSet:
         trigger_data: dict[str, Any],
         extra: Optional[dict[str, str]] = None,
     ) -> None:
+        if not isinstance(trigger_data, dict):
+            # A trigger whose data is not a mapping cannot carry a value -> action
+            # table: skip THIS rule instead of letting `.items()` abort the whole
+            # catalog. None seen in our dumps; another integration met it on Haier
+            # ovens and washer-dryers.
+            _LOGGER.debug(
+                "Rule on %s skipped: trigger %s data is %s, not a mapping",
+                param_key,
+                trigger_key,
+                type(trigger_data).__name__,
+            )
+            return
         if extra is None and trigger_key.startswith("$"):
             # CONFIG-rule (app model): the `$installationType` trigger is not a
             # parameter but a device field (unitConfiguration). Resolved statically

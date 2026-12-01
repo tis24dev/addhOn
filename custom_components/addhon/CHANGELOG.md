@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A malformed rule no longer stops an appliance's commands from loading**: a rule in the
+  cloud's command list whose trigger is not written as a table made the whole list fail
+  to load, and the appliance came up without its controls. That rule alone is now
+  skipped, and the others keep working.
 - **The login token the cloud hands back with an answer is used, as the official app
   does**: the hOn cloud can return a replacement for the short-lived login token inside
   an ordinary answer. The app switches to it at once; addhOn ignored it and kept sending
