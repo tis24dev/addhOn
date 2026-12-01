@@ -37,6 +37,7 @@ from .transport.api import HonApi
 from .transport.auth import MFAChallengeRequired, NativeAuthError
 from .transport.connection import HonConnection
 from .transport.values import AUTH_BACKEND_SALESFORCE
+from .inventory import inventory_signature
 from ..error_codes import (
     APPLIANCE_DATA_MALFORMED,
     HonCodedError,
@@ -293,6 +294,7 @@ class NativeHon:
         # reason `_setup_drops` is (a diagnostics download reads it from HA's loop).
         self._setup_unconnected: tuple[dict, ...] = ()
         self._wine_cellar_key: str | None = None
+        self.inventory_signature: dict = {}
 
     async def __aenter__(self) -> "NativeHon":
         return await self.create()
@@ -684,6 +686,8 @@ class NativeHon:
         with phase("load_appliances", self._phase_tracker):
             async with budgeted(APPLIANCE_LIST):
                 appliances = await self.api.load_appliances()
+        # The baseline of the periodic inventory check (client/inventory.py).
+        self.inventory_signature = inventory_signature(appliances)
         self._setup_phase = "load_appliance"
         for appliance in appliances:
             # Guard a non-dict element BEFORE appliance.get(...)/appliance.copy() can

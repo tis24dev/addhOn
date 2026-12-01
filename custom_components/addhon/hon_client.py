@@ -24,6 +24,7 @@ from .client.catalog_repository import (
 # Aliased: `_run_on_hon_loop` binds a LOCAL named `phase` for the attribution it
 # samples, and shadowing the scope factory there would be a trap for the next edit.
 from .client.phase import phase as phase_scope
+from .client.inventory import inventory_signature
 from .client.transport.values import AUTH_BACKEND_SALESFORCE
 from .command_dispatch import CommandDispatcher, CommandPatch
 from .debug_utils import debug_key_sample, redact_email, redact_id, redact_mac
@@ -439,6 +440,26 @@ class HonClient:
         )
         self._hon_thread.start()
         _LOGGER.debug("Dedicated hOn loop started on thread '%s'", self._hon_thread.name)
+
+    @property
+    def inventory_signature(self) -> dict:
+        """The inventory the setup was built from (client/inventory.py), {} before."""
+        return getattr(self._hon_instance, "inventory_signature", None) or {}
+
+    def read_inventory_signature(self) -> dict | None:
+        """Read the account's appliance list again and reduce it to its signature.
+
+        Blocking: run it in an executor. None when there is no session to read with.
+        One request (the appliance list), on the hOn loop like every other call.
+        """
+        hon = self._hon_instance
+        if hon is None:
+            return None
+
+        async def _read() -> dict:
+            return inventory_signature(await hon.api.load_appliances())
+
+        return self._run_on_hon_loop(_read(), budget.APPLIANCE_LIST)
 
     def _run_on_hon_loop(self, coro, timeout: float | None = None) -> Any:
         """Run a coroutine on the dedicated loop and wait for the result.

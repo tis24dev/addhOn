@@ -1359,6 +1359,10 @@
     }
   },
   "issues": {
+    "inventory_changed": {
+      "title": "Os aparelhos da sua conta hOn mudaram",
+      "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nRecarregue a integração (Definições > Dispositivos e serviços > Haier hOn > Recarregar) para aplicar a mudança. Este aviso desaparece sozinho após o recarregamento, ou se a lista voltar ao que era."
+    },
     "ref_program_select_replaced": {
       "title": "A lista de programas do frigorífico foi substituída",
       "description": "A lista única de programas do seu frigorífico (`select.…_ref_program`) foi removida, porque o aparelho não funciona assim: Super Cool, Super Freeze, Auto-Set e Modo férias são quatro definições independentes e podem estar ativas ao mesmo tempo, e desligar uma delas desligava as outras três com ela.\n\nAgora são quatro interruptores. A gaveta My Zone tem o seu próprio seletor de modo, e cada predefinição descarregada tem um botão que a envia.\n\n**Qualquer automação ou script que chamava `select.select_option` na entidade antiga precisa de ser atualizado.** Não vai dar erro: o Home Assistant responde a uma chamada para uma entidade que já não existe com um aviso no registo e uma chamada de serviço bem-sucedida, por isso a automação continua a correr e não faz nada.\n\nDispense este aviso depois de verificar."

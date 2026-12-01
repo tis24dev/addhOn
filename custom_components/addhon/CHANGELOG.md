@@ -28,6 +28,12 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **Favourites saved in the hOn app keep their settings**: a favourite stores its values
   inside the saved command, and addhOn read them only beside it, so a favourite programme
   started with the programme's defaults. Both places are read now.
+- **A notice in Repairs when the appliances of the account change**: an appliance added
+  to or removed from the hOn account, or one that got a new firmware or series, showed
+  up only after a restart. addhOn now checks the appliance list every 6 hours and, when
+  the same change is seen twice in a row, raises a notice in Settings > Repairs asking
+  to reload the integration. The notice clears itself after the reload, or if the list
+  goes back to how it was.
 - **Sessions are renewed before the cloud refuses them**: the hOn session carries two
   tokens, and addhOn renewed it only on the longer-lived one (8 hours), while the other
   ends after 4 hours (15 minutes with the app's new sign-in). For the last hours of

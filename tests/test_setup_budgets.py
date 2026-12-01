@@ -446,6 +446,8 @@ class CallSiteTableIsCompleteTest(unittest.TestCase):
         "run_command_sync": "budget.COMMAND",
         # One GET of `/history` for the diagnostics dump (issues #112, #115).
         "refresh_command_history_sync": "budget.COMMAND",
+        # One POST of the appliance list for the inventory notice (decision 2026-11-27).
+        "read_inventory_signature": "budget.APPLIANCE_LIST",
         # Two GETs of `cellar/v1` for the diagnostics dump (issue #149).
         "probe_wine_cellar_sync": "budget.CELLAR_PROBE",
         "dispatch_patch_sync": "budget.COMMAND",

@@ -1359,6 +1359,10 @@
     }
   },
   "issues": {
+    "inventory_changed": {
+      "title": "Os aparelhos da sua conta hOn mudaram",
+      "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nRecarregue a integração (Configurações > Dispositivos e serviços > Haier hOn > Recarregar) para aplicar a mudança. Este aviso desaparece sozinho após o recarregamento, ou se a lista voltar ao que era."
+    },
     "ref_program_select_replaced": {
       "title": "A lista de programas da geladeira foi substituída",
       "description": "A lista única de programas da sua geladeira (`select.…_ref_program`) foi removida, porque o aparelho não funciona assim: Super Cool, Super Freeze, Auto-Set e Modo férias são quatro ajustes independentes e podem ficar ativos ao mesmo tempo, e desligar um deles desligava os outros três junto.\n\nAgora são quatro interruptores. A gaveta My Zone tem o seu próprio seletor de modo, e cada preset baixado tem um botão que o envia.\n\n**Qualquer automação ou script que chamava `select.select_option` na entidade antiga precisa ser atualizado.** Ele não vai acusar erro: o Home Assistant responde a uma chamada para uma entidade que não existe mais com um aviso no log e uma chamada de serviço bem-sucedida, então a automação continua rodando e não faz nada.\n\nDispense este aviso depois de verificar."

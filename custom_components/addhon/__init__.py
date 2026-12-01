@@ -748,6 +748,64 @@ def _raise_ref_program_repair(hass: HomeAssistant, entry: ConfigEntry) -> None:
         _LOGGER.debug("Setup debug: could not raise the ref_program repair", exc_info=True)
 
 
+# How often the account's appliance list is read again for the inventory notice (owner's
+# decision of 2026-11-27): one request every six hours.
+INVENTORY_CHECK_INTERVAL = timedelta(hours=6)
+
+
+def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) -> None:
+    """Raise a Repairs notice when the account's appliances change (client/inventory.py).
+
+    Every INVENTORY_CHECK_INTERVAL the list is read again and compared with the one the
+    setup was built from; a change seen on two reads in a row raises the notice
+    (appliances added, removed, or with a new firmware or series), a list back to the
+    setup's one clears it, and so does the reload the notice asks for, since every
+    setup starts by deleting it. `is_fixable=False`: the reload is the user's call, a
+    reload loop is not possible. The notice carries counts only, no identity.
+    """
+    from homeassistant.helpers import issue_registry as ir
+    from homeassistant.helpers.event import async_track_time_interval
+
+    from .client.inventory import InventoryWatch
+
+    issue_id = f"inventory_changed_{entry.entry_id}"
+    try:
+        ir.async_delete_issue(hass, DOMAIN, issue_id)
+    except Exception:  # noqa: BLE001 - a notice must never cost a setup
+        _LOGGER.debug("Setup debug: could not clear the inventory repair", exc_info=True)
+    baseline = hon_client.inventory_signature
+    if not baseline:
+        return
+    watch = InventoryWatch(baseline)
+
+    async def _check(_now) -> None:
+        try:
+            current = await hass.async_add_executor_job(hon_client.read_inventory_signature)
+        except Exception as err:  # noqa: BLE001 - the next check tries again
+            _LOGGER.debug("Inventory check: list read failed (%s)", type(err).__name__)
+            return
+        if current is None:
+            return
+        changes = watch.observe(current)
+        if changes is None:
+            return
+        if not changes:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
+            return
+        _LOGGER.info("Inventory check: the account's appliances changed: %s", changes)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="inventory_changed",
+            translation_placeholders={key: str(value) for key, value in changes.items()},
+        )
+
+    entry.async_on_unload(async_track_time_interval(hass, _check, INVENTORY_CHECK_INTERVAL))
+
+
 def _superseded_ref_program_ids(coord_data) -> set[str]:
     """Appliance ids whose fridge program select was REPLACED, not merely dropped (#93).
 
@@ -1266,6 +1324,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         _LOGGER.debug("Setup debug: forwarding platforms %s", PLATFORMS)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        _start_inventory_watch(hass, entry, hon_client)
         _LOGGER.debug("Setup debug: platform forwarding completed")
         _track_cycle_entities(hass, entry, coordinator.data)
     except asyncio.CancelledError:
