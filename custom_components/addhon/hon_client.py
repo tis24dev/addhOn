@@ -147,6 +147,11 @@ def _get_serial(appliance) -> str:
     return ""
 
 
+def _redacted_macs(macs: frozenset[str]) -> str:
+    """The MACs of `macs`, each hidden by `redact_mac`, for one log line."""
+    return ", ".join(redact_mac(mac) for mac in sorted(macs))
+
+
 def _get_mac(appliance) -> str:
     """MAC address of the appliance, the identifier used in the device_registry."""
     for attr in ("mac_address", "macAddress", "mac"):
@@ -1397,13 +1402,13 @@ class HonClient:
                 "their entities are unavailable until the appliance is back in the "
                 "account or the integration is reloaded",
                 len(gone),
-                ", ".join(redact_mac(mac) for mac in sorted(gone)),
+                _redacted_macs(gone),
             )
         if back:
             _LOGGER.info(
                 "%d appliance(s) back in the hOn account (%s): polled again",
                 len(back),
-                ", ".join(redact_mac(mac) for mac in sorted(back)),
+                _redacted_macs(back),
             )
 
     def _retired(self, appliance: Any) -> bool:
