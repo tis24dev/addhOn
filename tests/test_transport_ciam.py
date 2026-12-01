@@ -155,6 +155,32 @@ class SignInTest(unittest.TestCase):
                     _run(auth.authenticate())
                 self.assertIs(INVALID_CREDENTIALS, classify(caught.exception))
 
+    def test_a_success_that_is_not_a_json_object_is_unreadable_not_a_refusal(self) -> None:
+        html = ValueError("Expecting value: line 1 column 1 (char 0)")
+        cases = (
+            ("authorize", dict(authorize=[(200, html)])),
+            ("authorize", dict(authorize=[(200, ["S1"])])),
+            ("token", dict(authorize=[(200, {"session_id": "S1"})], token=[(200, html)])),
+        )
+        for step, script in cases:
+            with self.subTest(step=step, script=script):
+                auth = _auth(_Session(**script))
+                with self.assertRaises(RuntimeError) as caught:
+                    _run(auth.authenticate())
+                self.assertIs(DECODE_ERROR, classify(caught.exception))
+                self.assertNotIn(_PASSWORD, str(caught.exception))
+
+    def test_a_refusal_whose_body_is_not_json_keeps_its_status_meaning(self) -> None:
+        html = ValueError("Expecting value")
+        auth = _auth(_Session(authorize=[(401, html)]))
+        with self.assertRaises(NativeAuthError) as caught:
+            _run(auth.authenticate())
+        self.assertIs(INVALID_CREDENTIALS, classify(caught.exception))
+        auth = _auth(_Session(authorize=[(429, html)]))
+        with self.assertRaises(RuntimeError) as caught:
+            _run(auth.authenticate())
+        self.assertIs(RATE_LIMITED, classify(caught.exception))
+
     def test_a_rate_limit_is_transient(self) -> None:
         auth = _auth(_Session(authorize=[(429, {})]))
         with self.assertRaises(RuntimeError) as caught:

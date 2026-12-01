@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A sign-in answer the cloud garbles is retried, not taken for a wrong password**:
+  with the app's current sign-in, an answer that is not the expected data (a web page
+  instead of the sign-in reply, for instance) was read as a refused password and asked
+  for a re-authentication. It is now an unreadable answer, and the next update tries
+  again.
 - **The air-conditioner switch named "Eco" is now "Key beep"**: it never controlled an
   eco mode: it switches the beep the unit makes on each command (#152). The real ECO mode
   of the hOn app is the new "ECO mode" switch. The entity ID does not change, so

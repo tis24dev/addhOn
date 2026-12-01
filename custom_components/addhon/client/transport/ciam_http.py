@@ -14,7 +14,8 @@ from typing import Any
 
 import aiohttp
 
-from .ciam_protocol import check
+from ...error_codes import DECODE_ERROR
+from .ciam_protocol import check, coded
 from .headers import USER_AGENT
 from .values import CIAM_URL
 
@@ -49,11 +50,20 @@ async def exchange(auth: Any, step: str, payload: dict[str, str]) -> dict[str, A
             try:
                 data = await response.json(content_type=None)
             except ValueError:
-                data = None
+                data = None  # not JSON: judged below, by the status
     except Exception as err:
         if getattr(err, "request_info", None) is not None or auth._password in str(err):
             raise RuntimeError(f"ciam {step}: transport error {type(err).__name__}") from None
         raise
-    body = data if isinstance(data, dict) else {}
-    check(step, status, body)
-    return body
+    if not isinstance(data, dict):
+        # A refusal or a fault keeps the meaning of its status whatever its body. A
+        # success that is not a JSON object (an HTML page, a list) is an unreadable
+        # answer, transient: read as {} it would pass for a refused password. `otp`
+        # reads nothing of its answer but `error`, so its success stands.
+        if status < 400 and step != "otp":
+            raise coded(
+                RuntimeError(f"ciam {step}: unreadable answer (status {status})"), DECODE_ERROR
+            )
+        data = {}
+    check(step, status, data)
+    return data
