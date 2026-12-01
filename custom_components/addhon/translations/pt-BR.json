@@ -1381,6 +1381,9 @@
     "remote_control_off": {
       "message": "O controle remoto está desligado no aparelho: ative-o no painel do aparelho para iniciar um programa pelo Home Assistant."
     },
+    "hvac_mode_not_supported": {
+      "message": "O modo \"{mode}\" não é suportado por este dispositivo."
+    },
     "setpoint_cleared_modes": {
       "message": "O aparelho estava escolhendo esta temperatura, então os modos ativos foram desligados. Defina a temperatura novamente."
     },

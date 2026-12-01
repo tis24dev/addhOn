@@ -1490,6 +1490,9 @@
     "remote_control_off": {
       "message": "Remote control is off on the appliance: turn it on from the appliance panel to start a program from Home Assistant."
     },
+    "hvac_mode_not_supported": {
+      "message": "HVAC mode \"{mode}\" is not supported by this device."
+    },
     "setpoint_cleared_modes": {
       "message": "The appliance was choosing this temperature, so the active modes were switched off. Set the temperature again."
     },

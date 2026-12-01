@@ -1490,6 +1490,9 @@
     "remote_control_off": {
       "message": "Le contrôle à distance est désactivé sur l'appareil : activez-le depuis le panneau de l'appareil pour lancer un programme depuis Home Assistant."
     },
+    "hvac_mode_not_supported": {
+      "message": "Le mode \"{mode}\" n'est pas pris en charge par cet appareil."
+    },
     "setpoint_cleared_modes": {
       "message": "L'appareil choisissait cette température, les modes actifs ont donc été désactivés. Définissez à nouveau la température."
     },

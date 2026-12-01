@@ -11,6 +11,15 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The air conditioner follows the HVAC mode given with a temperature**: an
+  automation calling `climate.set_temperature` with an `hvac_mode` had the mode
+  dropped, so a unit that was off stayed off and a unit in another mode stayed in it.
+  The mode is now checked against the modes the unit offers and applied with the
+  setpoint in a single command. The mode the unit already runs sends the temperature
+  alone, so HomeKit, which sends the mode and then the temperature with that mode
+  again, does not start the mode twice. With `off`, the setpoint is written first and
+  the unit is then turned off. A temperature without a mode still leaves a unit that
+  is off as it is.
 - **An appliance removed from the hOn account is no longer polled**: it kept costing
   requests every minute, with a "Partial update" warning in the log each time. Once
   the account's appliance list confirms it is gone (two reads in a row, six hours
