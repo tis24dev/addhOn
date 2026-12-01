@@ -273,6 +273,30 @@ class CoordinatorResilienceTest(unittest.TestCase):
         self.assertEqual([], c._commands_not_rehydrated)
         self.assertTrue(c._first_poll_done)
 
+    def test_first_poll_stays_strict_for_a_degraded_appliance_the_round_never_reached(
+        self,
+    ) -> None:
+        # Appliance A hits a rate limit, which stops the round before degraded B is
+        # tried: B never reloaded its commands and has no failure mark either, so it
+        # must not be kept without its command entities.
+        first, degraded = FakeAppliance("a"), FakeAppliance("b")
+        first.attributes["parameters"] = {"machMode": "1"}
+        degraded.attributes["parameters"] = {"machMode": "1"}
+        c = _client([first, degraded])
+        c._api.needs_rehydration = lambda appliance: appliance is degraded
+        tried: list[str] = []
+
+        def _update(appliance):
+            tried.append(appliance.unique_id)
+            raise RuntimeError("hOn rate limited (status 429)")
+
+        c._update_appliance_sync = _update
+        with self.assertRaises(HonCodedError):
+            asyncio.run(c.async_get_appliances_data())
+        self.assertEqual(["a"], tried)
+        self.assertEqual([], c._commands_not_rehydrated)
+        self.assertFalse(c._first_poll_done)
+
     def test_first_poll_stays_strict_without_setup_data(self) -> None:
         bad = FakeAppliance("bad")  # no shadow read at setup
         c = _client([bad])

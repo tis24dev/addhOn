@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **No first-poll tolerance for an appliance still without its commands**: when a
+  rate limit stopped the first poll before an appliance whose commands the setup
+  could not load, that appliance was kept without its command entities. The first
+  refresh now fails and Home Assistant retries the setup.
 - **A connection error during the new sign-in keeps its real cause**: with an empty
   password every error was reported as a generic transport error.
 - **No second 2FA code on the new sign-in**: entering the code step sent another code

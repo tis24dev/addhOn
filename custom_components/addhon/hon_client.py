@@ -426,6 +426,11 @@ class HonClient:
         # the first-poll tolerance never keeps one of them, it would ship without its
         # command entities until a reload.
         self._commands_not_rehydrated: list[Any] = []
+        # The appliances whose command reload RETURNED on the first poll (loaded, or
+        # degraded on CommandCatalogUnavailable), by identity. Kept apart from the
+        # failures above: an appliance the round never reached (an earlier one hit a
+        # rate limit) has no failure mark and no commands either.
+        self._commands_rehydrated: list[Any] = []
         # Realtime notify callback, kept on the CLIENT (not the session): the
         # session is rebuilt on every setup/re-auth with its own _notify_function
         # reset to None, so storing it here lets setup_sync re-apply it and the
@@ -1087,6 +1092,20 @@ class HonClient:
         """Did this appliance's command reload fail on the first poll (see _do_update)?"""
         return any(pending is appliance for pending in self._commands_not_rehydrated)
 
+    def _commands_unresolved(self, appliance) -> bool:
+        """Is this appliance still without the commands its setup could not load?
+
+        A failed reload and a reload never tried (the round stopped on an earlier
+        appliance's rate limit before reaching it) both leave it so; only a reload
+        that returned, or the explicit CommandCatalogUnavailable degradation,
+        resolves it.
+        """
+        if not self._needs_rehydration(appliance):
+            return False
+        return self._rehydration_failed(appliance) or not any(
+            done is appliance for done in self._commands_rehydrated
+        )
+
     def _update_appliance_sync(self, appliance) -> None:
         """Update an appliance on the dedicated loop (synchronous, called in executor)."""
 
@@ -1157,6 +1176,8 @@ class HonClient:
                         for pending in self._commands_not_rehydrated
                         if pending is not appliance
                     ]
+                    if not any(done is appliance for done in self._commands_rehydrated):
+                        self._commands_rehydrated.append(appliance)
                     _debug_appliance_consumption("after rehydrating commands", appliance)
 
             # Attempt 1: standard update()
@@ -1452,11 +1473,13 @@ class HonClient:
                     # first snapshot would get NO entities until a reload. Re-raise so the
                     # first refresh fails -> ConfigEntryNotReady -> HA retries setup until
                     # the full inventory loads. (Also surfaces genuine setup-time bugs.)
-                    # The tolerance below never keeps an appliance whose command reload
-                    # failed: kept, it would have no command entities until a reload.
+                    # The tolerance below never keeps an appliance whose commands are
+                    # still not reloaded (failed, or never tried because the round
+                    # stopped first): kept, it would have no command entities until a
+                    # reload.
                     if (
                         not self._first_poll_done
-                        and not self._rehydration_failed(appliance)
+                        and not self._commands_unresolved(appliance)
                         and _first_poll_tolerates(appliance, err)
                     ):
                         # The entry starts with what the setup read seconds ago; the next
