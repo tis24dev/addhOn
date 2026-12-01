@@ -198,11 +198,14 @@ def _get_attributes(appliance) -> dict:
     """Extract the attributes from the device, looking in statistics, attributes and settings."""
     attributes = {}
 
-    # The consumption counters (totalElectricityUsed, totalWaterUsed,
-    # totalWashCycle, currentElectricityUsed, currentWaterUsed, ...) live in the
-    # the `statistics` container, populated by load_statistics() but so far NEVER
-    # exposed to the sensors. We merge it first, so real-time attributes and
-    # settings win in case of conflicting keys.
+    # The `statistics` container is what load_statistics() read last: the statistics
+    # (`programsCounter`, `loadingPercentage`, ...) with the `/maintenance-cycle`
+    # cleaning maps merged over them, at most every 10 minutes and after a cycle's
+    # end (B7-1), so up to 10 minutes old. The consumption counters
+    # (totalElectricityUsed, totalWaterUsed, totalWashCycle, currentElectricityUsed,
+    # currentWaterUsed, ...) are shadow parameters, read below with the context and
+    # pushed by MQTT. Merged first, so the shadow and the settings win on a key both
+    # carry.
     stats = getattr(appliance, "statistics", None)
     if isinstance(stats, dict):
         attributes.update(stats)
