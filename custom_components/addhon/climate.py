@@ -565,15 +565,18 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
         2026-12-01, apk2/analysis/repo-esterni-2026-12-01-giro2/K-clima-hvac-mode-preset.md
         section 1):
 
-        - no mode, or the mode the unit already runs while on: tempSel alone, as
-          before; at a unit that is off this keeps it off. HomeKit sends
+        - no mode, or the mode the unit already runs (off included): tempSel alone,
+          as before; at a unit that is off this keeps it off. HomeKit sends
           set_hvac_mode and then set_temperature with the same mode: the second call
           lands here and starts nothing again;
         - another mode, or any mode but off at a unit that is off: ONE send. Program
           based: the mode's startProgram with tempSel written over the programme's
           own; settings based: one `settings` body with onOffStatus 1, machMode and
           tempSel;
-        - off: tempSel first, then the unit's power-off command.
+        - off at a unit that is on: tempSel first, then the unit's power-off command;
+        - fan_only: the temperature is dropped, as the app disables the setpoint in
+          fan mode; the mode alone goes as async_set_hvac_mode sends it, and nothing
+          at all when the unit already runs fan_only.
         """
         temp = kwargs.get("temperature")
         if temp is None:
@@ -589,8 +592,19 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                 translation_key="appliance_or_client_unavailable",
             )
         current = self.hvac_mode
+        if hvac_mode == HVACMode.FAN_ONLY:
+            # Owner's decision of 2026-12-01: in fan mode the app disables the
+            # setpoint (+/- off), so the temperature is not sent.
+            _LOGGER.debug(
+                "Climate debug: set_temperature %s with fan_only (was %s) -> temperature ignored",
+                temp,
+                current,
+            )
+            if current != HVACMode.FAN_ONLY:
+                await self.async_set_hvac_mode(HVACMode.FAN_ONLY)
+            return
         program_based = self._is_program_based()
-        if hvac_mode is None or (hvac_mode == current and current != HVACMode.OFF):
+        if hvac_mode is None or hvac_mode == current:
             plan = "temperature"
         elif hvac_mode == HVACMode.OFF:
             plan = "temperature_then_off"

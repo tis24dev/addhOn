@@ -1642,6 +1642,54 @@ class AcClimateSetTemperatureHvacModeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({"onOffStatus": "0"}, log[1][1])
         self.assertEqual(0, start.send_calls)
 
+    # --- owner's decision of 2026-12-01: off at a unit already off -> tempSel --
+
+    async def test_settings_off_at_an_off_unit_sends_the_setpoint_only(self) -> None:
+        entity, _, coord, log, writes = _settings_climate_logged(on=False)
+        await entity.async_set_temperature(temperature=24, hvac_mode=HVACMode.OFF)
+        self.assertEqual([("tempSel", "24")], writes)
+        self.assertEqual(
+            [("settings", {"onOffStatus": "0", "machMode": "1", "tempSel": "24"})], log
+        )
+        self.assertEqual(1, coord.refreshes)
+
+    async def test_program_off_at_an_off_unit_sends_no_stopprogram(self) -> None:
+        entity, start, _, log, _ = _program_climate_logged(on=False)
+        await entity.async_set_temperature(temperature=24, hvac_mode=HVACMode.OFF)
+        self.assertEqual(["settings"], [name for name, _ in log])
+        self.assertEqual("24", log[0][1]["tempSel"])
+        self.assertEqual(0, start.send_calls)
+
+    # --- owner's decision of 2026-12-01: fan_only drops the temperature --------
+
+    async def test_program_fan_only_starts_iot_fan_without_the_setpoint(self) -> None:
+        entity, start, coord, log, writes = _program_climate_logged(on=False)
+        await entity.async_set_temperature(temperature=24, hvac_mode=HVACMode.FAN_ONLY)
+        # Exactly async_set_hvac_mode's start: the programme's own tempSel, untouched.
+        self.assertEqual(
+            [("startProgram", {"onOffStatus": "1", "program": "iot_fan", "tempSel": "25"})],
+            log,
+        )
+        self.assertEqual([], writes)
+        self.assertEqual(1, coord.refreshes)
+
+    async def test_settings_fan_only_sends_the_mode_without_the_setpoint(self) -> None:
+        entity, _, _, log, writes = _settings_climate_logged(on=True, mach_mode="1")
+        await entity.async_set_temperature(temperature=24, hvac_mode=HVACMode.FAN_ONLY)
+        self.assertEqual([("onOffStatus", "1"), ("machMode", "6")], writes)
+        self.assertEqual("22", log[0][1]["tempSel"])
+        self.assertEqual(1, len(log))
+
+    async def test_fan_only_already_running_sends_nothing(self) -> None:
+        for builder in (_settings_climate_logged, _program_climate_logged):
+            with self.subTest(builder=builder.__name__):
+                entity, _, coord, log, _ = builder(on=True, mach_mode="6")
+                await entity.async_set_temperature(
+                    temperature=24, hvac_mode=HVACMode.FAN_ONLY
+                )
+                self.assertEqual([], log)
+                self.assertEqual(0, coord.refreshes)
+
     # --- decision 5: no mode at an off unit -> tempSel alone, stays off --------
 
     async def test_settings_temperature_alone_at_off_does_not_power_on(self) -> None:

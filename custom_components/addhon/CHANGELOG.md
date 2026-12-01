@@ -18,6 +18,9 @@ the notes were generated automatically carry a link to their diff instead of a s
   setpoint in a single command. The mode the unit already runs sends the temperature
   alone, so HomeKit, which sends the mode and then the temperature with that mode
   again, does not start the mode twice. With `off`, the setpoint is written first and
+  a unit that is on is then turned off. With `fan_only` the temperature is ignored, as
+  in the hOn app, and only the mode is applied. A temperature without a mode still
+  leaves a unit that is off as it is.
   the unit is then turned off. A temperature without a mode still leaves a unit that
   is off as it is.
 - **An appliance removed from the hOn account is no longer polled**: it kept costing
