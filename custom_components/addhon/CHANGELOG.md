@@ -11,6 +11,9 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Dishwashers show whether dishes can still be added**: a new binary sensor reports
+  whether dishes can still be added to the running cycle, as the official app shows it.
+  It appears only on dishwashers that report it.
 - **Ovens show the meat probe's target temperature and whether the probe is connected**:
   a new sensor reports the temperature probe 1 is set to reach, and a new binary sensor
   reports whether probe 1 is connected, as the official app reads it. Each one appears

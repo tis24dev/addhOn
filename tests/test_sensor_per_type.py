@@ -1010,5 +1010,21 @@ class OvenProbeReadingsTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("ov-1_probe_connected_1", entities)
 
 
+class DishwasherAddDishTest(unittest.IsolatedAsyncioTestCase):
+    """Whether dishes can still be added, gated on the shadow."""
+
+    async def test_add_dish_is_on_only_at_one(self) -> None:
+        attributes = {"addDishStatus": "1"}
+        entities = await _build_entities("binary_sensor", "DW", attributes)
+        add_dish = entities["dw-1_add_dish"]
+        self.assertIs(add_dish.is_on, True)
+        attributes["addDishStatus"] = "0"
+        self.assertIs(add_dish.is_on, False)
+
+    async def test_add_dish_absent_from_the_shadow_builds_nothing(self) -> None:
+        entities = await _build_entities("binary_sensor", "DW", {"doorStatus": "0"})
+        self.assertNotIn("dw-1_add_dish", entities)
+
+
 if __name__ == "__main__":
     unittest.main()

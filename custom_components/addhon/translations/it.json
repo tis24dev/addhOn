@@ -752,6 +752,9 @@
       "eco_express": {
         "name": "Eco express in uso"
       },
+      "add_dish": {
+        "name": "Aggiunta stoviglie possibile"
+      },
       "keep_fresh": {
         "name": "Mantieni fresco"
       },

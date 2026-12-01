@@ -752,6 +752,9 @@
       "eco_express": {
         "name": "Eco express en cours"
       },
+      "add_dish": {
+        "name": "Ajout de vaisselle possible"
+      },
       "keep_fresh": {
         "name": "Keep Fresh"
       },

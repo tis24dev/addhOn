@@ -752,6 +752,9 @@
       "eco_express": {
         "name": "Eco express in use"
       },
+      "add_dish": {
+        "name": "Dishes can be added"
+      },
       "keep_fresh": {
         "name": "Keep fresh"
       },

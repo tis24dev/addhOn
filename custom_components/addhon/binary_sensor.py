@@ -356,6 +356,17 @@ _DISHWASHER_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
     _g_running("half_load", "halfLoad"),
     _g_running("auto_open_door", "openDoor"),
     _g_running("eco_express", "ecoExpress"),
+    # Whether dishes can still be added to the running cycle. A shadow key in the
+    # app (@1550555), read as !!Number(lastShadow.parameters.addDishStatus)
+    # (@2717914-2717946) and passed to the cycle card (@2729454), which then shows
+    # DW.ADD_DISH rather than DW.CANT_ADD_DISH (@2608167-2608195). The values seen
+    # in the app's shadow history are "0" and "1" (@1545095, @1546429), so the
+    # platform's `on_value` "1" gives the same answer.
+    HonBinarySensorEntityDescription(
+        key="add_dish",
+        icon="mdi:silverware-fork-knife",
+        attr_key="addDishStatus",
+    ),
 )
 
 # Wine cellar (WC).

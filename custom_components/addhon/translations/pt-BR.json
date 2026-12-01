@@ -688,6 +688,9 @@
       "eco_express": {
         "name": "Eco express em uso"
       },
+      "add_dish": {
+        "name": "Adição de louça possível"
+      },
       "keep_fresh": {
         "name": "Manter fresco"
       },
