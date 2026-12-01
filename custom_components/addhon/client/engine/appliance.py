@@ -1662,7 +1662,8 @@ class HonAppliance:
         """
         if not force and self.context_read_within():
             return None
-        self._last_update = datetime.now()
+        # The read's own success stamps `_last_update` (`load_attributes`): a read that
+        # fails leaves the context as old as it was, so the next one is not skipped.
         follow = self.appliance_type in self._FOLLOWED_TYPES
         if follow:
             self._apply_followed_list()

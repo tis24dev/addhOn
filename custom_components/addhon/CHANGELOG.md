@@ -11,6 +11,12 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The read after a command always reads**: the context read that follows a command
+  no longer skips itself when the appliance had been read in the 5 seconds before,
+  since that read was from before the command and showed the state it changed.
+- **A failed context read no longer passes for a fresh one**: an update whose read
+  failed used to mark the appliance as read, so a new read in the next 5 seconds was
+  skipped; only a read that succeeds marks it now.
 - **Wine cellar program per zone**: a cellar whose catalogue has programs gets one
   program select per zone, with the standard programs and the presets, named as in
   the hOn app. Choosing one starts it on that zone at its default temperature (a

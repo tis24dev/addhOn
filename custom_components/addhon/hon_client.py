@@ -1461,7 +1461,9 @@ class HonClient:
 
         async def _read(appliance: Any) -> None:
             async with budget.budgeted(budget.CYCLE_READ):
-                await appliance.update()
+                # Forced: a context read in the 5 s before is a read from BEFORE the
+                # command, and publishing it would show the state the command changed.
+                await appliance.update(force=True)
 
         for appliance in group:
             self._run_on_hon_loop(_read(appliance), budget.COMMAND_REFRESH)

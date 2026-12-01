@@ -327,6 +327,22 @@ class FirstPollReuseTest(unittest.TestCase):
         self.assertFalse(app.context_read_within(60))
         self.assertEqual(["context", "statistics", "maintenance"], self._first_poll(app))
 
+    def test_a_failed_poll_read_leaves_the_context_old(self) -> None:
+        # A read that fails must not pass for a fresh one: the next update reads.
+        app = _appliance(self.cloud)
+        _age_context(app, 61)
+
+        async def fail(appliance):
+            raise RuntimeError("hOn server error (status 503)")
+
+        self.cloud.load_attributes, original = fail, self.cloud.load_attributes
+        with self.assertRaises(RuntimeError):
+            asyncio.run(app.update())
+        self.cloud.load_attributes = original
+        self.assertFalse(app.context_read_within())
+        self.assertIsNotNone(asyncio.run(app.update()))
+        self.assertEqual(["context"], self.cloud.take())
+
     def test_only_the_first_poll_reuses(self) -> None:
         app = _appliance(self.cloud)
         client = _client([app])
@@ -407,6 +423,14 @@ class RefreshAfterCommandClientTest(unittest.TestCase):
         self.assertEqual(
             {clone.unique_id: ["context"] for clone in clones}, self.clouds.requests()
         )
+
+    def test_a_context_read_just_before_the_command_is_read_again(self) -> None:
+        # That read is from BEFORE the command: the refresh after it reads anyway.
+        app = self.clouds.appliance("m1")
+        _age_context(app, -60)  # read moments ago
+        self.assertTrue(app.context_read_within())
+        self._client([app]).refresh_after_command_sync(app.unique_id)
+        self.assertEqual({app.unique_id: ["context"]}, self.clouds.requests())
 
     def test_an_appliance_the_session_does_not_hold_reads_nothing(self) -> None:
         client = self._client([self.clouds.appliance("m1")])
