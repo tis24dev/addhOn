@@ -9267,6 +9267,16 @@ class ApplianceOptionsTest(unittest.TestCase):
         self.assertLess(keys.index("appliance_options"), keys.index("attributes"))
         self.assertLess(keys.index("appliance_options"), keys.index("commands"))
 
+    def test_the_pushed_option_slots_follow_the_map(self):
+        # Beside the map they are checked against; None for a double without the
+        # engine property, never a fabricated {}.
+        block = _option_block(app_type="AC")
+        keys = list(block)
+        self.assertEqual(
+            "pushed_option_slots", keys[keys.index("appliance_options") + 1]
+        )
+        self.assertIsNone(block["pushed_option_slots"])
+
     def test_the_name_does_not_collide_with_the_entry_options(self):
         # `entry.options` is the config-entry toggles and has nothing to do with this.
         # The two live in different namespaces and the names must stay different too, or

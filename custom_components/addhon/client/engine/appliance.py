@@ -67,6 +67,9 @@ def shadow_unsynced(appliance_type: Any, key: str) -> bool:
 
 _CYCLE_MODES = frozenset({2, 3, 5})
 _CYCLE_MODES_BY_TYPE = {"DW": _CYCLE_MODES | {4}}
+# A numbered option slot as the cloud names it (`opt1`..`opt9`), the key of the
+# catalog's `options` map (see `HonAppliance.note_pushed_option_slot`).
+_OPTION_SLOT_RE = re.compile(r"opt[1-9]")
 # The types whose starts are followed when a cycle begins elsewhere (issue #112, decision
 # D4 of 2026-10-06): the four the app's dashboard shows a running programme for.
 FOLLOWED_TYPES = frozenset({"WM", "WD", "TD", "DW"})
@@ -326,6 +329,10 @@ class HonAppliance:
         # starts it was opened to show.
         self._command_history_at: Optional[datetime] = None
         self._command_history_refresh: Optional[str] = None
+        # {optN: {"name": mapped option name, "at": HA's UTC instant}} for the last
+        # push that named a numbered option slot the catalog maps to a real name
+        # (see `note_pushed_option_slot`). Read by the diagnostics dump only.
+        self._pushed_option_slots: dict[str, dict[str, Any]] = {}
         # Following a cycle started elsewhere (issue #112, see `_follow_new_cycle`):
         # the start the last recovery used, the last `commandHistory` start seen, the
         # last activity seen, the start announced and still awaited, the programme an
@@ -526,6 +533,40 @@ class HonAppliance:
             held = HonAttribute(dict(data))
             parameters[name] = held
         return held
+
+    def note_pushed_option_slot(self, name: str) -> None:
+        """Remember a push that named a numbered option slot the catalog maps.
+
+        The app never translates an `optN` it reads: `getStarCycle` only folds
+        `optNFav` onto `optN` (apk2 decomp.txt @993275-993371), the options whose
+        `originalKey` is `optN` (@994306-995164) serve only to SEND
+        (@993438, @2631628), and the shadow takes every pushed name as it is
+        (@3217930-3217960). The dumps show `optN` in the shadow only on slots the
+        catalog does not map; one the catalog DOES map would be a push the cloud did
+        not translate. So this only records it, for the dump: the slot, the name
+        `options` gives it, and when. The value is not touched. Called by the MQTT
+        transport on the awscrt thread; never raises.
+        """
+        try:
+            if not _OPTION_SLOT_RE.fullmatch(name):
+                return
+            mapped = self.options.get(name)
+        except Exception:  # noqa: BLE001 - a diagnostic must never drop a push
+            _LOGGER.debug("Option slot push not recorded", exc_info=True)
+            return
+        if not isinstance(mapped, str) or not mapped or mapped == name:
+            return
+        self._pushed_option_slots[name] = {
+            "name": mapped,
+            "at": datetime.now(timezone.utc),
+        }
+
+    @property
+    def pushed_option_slots(self) -> dict[str, dict[str, Any]]:
+        """{optN: {"name", "at"}} of the pushes `note_pushed_option_slot` recorded.
+
+        Read by the diagnostics dump only."""
+        return {slot: dict(row) for slot, row in list(self._pushed_option_slots.items())}
 
     @property
     def statistics_source(self) -> Optional[dict[str, Any]]:

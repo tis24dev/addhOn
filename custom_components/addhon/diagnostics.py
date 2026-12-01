@@ -35,6 +35,9 @@ Per appliance the dump carries, beyond the bare key list it used to emit:
                     combined, and the third joins both against the command schema.
                     Without them no option name in `commands` or `program_options`
                     could be matched to what the cloud accepts (issue #106).
+  * `pushed_option_slots` - the realtime pushes that named a numbered slot
+                    (`opt1..opt9`) the first map gives a real name: slot, name and
+                    when, never the value, nothing translated.
   * `commands`    - the writable schema per command param: value + enum + min/max/
                     step + typology, so a maintainer sees the real ranges/options;
   * `coverage`    - the signal: which bare attribute keys and which writable command
@@ -1682,6 +1685,38 @@ def _history_recovery(appliance) -> dict | None:
     if not isinstance(raw, Mapping):
         return None
     return {str(name): str(how) for name, how in raw.items()}
+
+
+def _pushed_option_slots(appliance) -> dict | None:
+    """{optN: {"name": the catalog's name for it, "at": UTC instant}}: the last push
+    that named a numbered option slot the catalog maps to a real name.
+
+    The engine's `HonAppliance.pushed_option_slots`. The app never translates an
+    `optN` it reads (apk2 decomp.txt @993275-993371, @3217930-3217960) and our dumps
+    show `optN` in the shadow only on slots the catalog does NOT map: a mapped one
+    would be a push the cloud left untranslated. Recorded only, no value, nothing
+    renamed. Slot and name are bounded like every other cloud string here.
+
+    None for an engine without the property (or one that raises), so that it is not
+    read as {} -- no such push since the integration started.
+    """
+    try:
+        raw = getattr(appliance, "pushed_option_slots", None)
+    except Exception:  # noqa: BLE001 - a dump must degrade, never raise
+        _LOGGER.debug("Diagnostics debug: pushed option slots unreadable", exc_info=True)
+        return None
+    if not isinstance(raw, Mapping):
+        return None
+    out: dict[str, dict[str, str | None]] = {}
+    for slot, row in raw.items():
+        key = _bounded_text(slot, _PROGRAM_MATRIX_VALUE_MAX_CHARS)
+        if key is None or not isinstance(row, Mapping):
+            continue
+        out[key] = {
+            "name": _bounded_text(row.get("name"), _PROGRAM_MATRIX_VALUE_MAX_CHARS),
+            "at": _stamp_text(row.get("at")),
+        }
+    return out
 
 
 # A runaway guard, as `_STAMP_MAX_ROWS` is: the commands payload of every appliance
@@ -4694,6 +4729,9 @@ def _appliance_block(
         # toggles, an unrelated thing -- and a second one inside an appliance would make
         # every grep and every jq filter over an issue attachment ambiguous.
         "appliance_options": appliance_options,
+        # Beside the map it is checked against: the pushes that named one of its
+        # numbered slots untranslated, recorded for the dump only.
+        "pushed_option_slots": _pushed_option_slots(appliance),
         # Directly under the base64 it decodes, which is the whole ergonomics of it: a
         # reader who has just scrolled past 1180 opaque characters should find out what
         # they say on the next line. Omitted for a model with no matrix -- every appliance

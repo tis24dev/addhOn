@@ -666,6 +666,11 @@ class NativeMqttClient:
                 name = parameter.get("parName")
                 if isinstance(name, str) and "parValue" in parameter:
                     observed_values[name] = parameter["parValue"]
+                # A numbered option slot the catalog maps to a real name: recorded
+                # for the dump only, never translated (as the app).
+                note_slot = getattr(appliance, "note_pushed_option_slot", None)
+                if isinstance(name, str) and callable(note_slot):
+                    note_slot(name)
                 # A parName the shadow does not hold yet is created from the push,
                 # as the app's shadow does (issue #138): the engine builds it
                 # (`adopt_pushed_parameter`), so this module stays clear of

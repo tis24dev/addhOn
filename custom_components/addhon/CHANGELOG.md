@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Download Diagnostics notes option slots the cloud pushed untranslated**: when a
+  realtime update names a numbered option slot (`opt1` to `opt9`) that the appliance's
+  option map gives a real name, the diagnostics file now lists the slot, that name and
+  when it arrived, so a maintainer can see it. Nothing changes in Home Assistant: the
+  value is not renamed or translated, as in the official app.
 - **New "Water tank full" problem sensor for tumble dryers**: on a dryer whose status
   reports the `message` field, a binary sensor turns on when the cloud signals that the
   condensed-water tank is full, the same signal the official app uses for its "water tank
