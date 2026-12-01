@@ -27,6 +27,16 @@ from .laundry_events import EVENT_TYPES, CycleTracker, state_code
 CONFIRM_SECONDS = 10
 
 
+class _Pending:
+    """One confirmation waiting: the reading that scheduled it and its cancel."""
+
+    __slots__ = ("reading", "cancel")
+
+    def __init__(self, reading: tuple[str, str]) -> None:
+        self.reading = reading
+        self.cancel: Callable[[], None] = lambda: None
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -52,7 +62,8 @@ class HonLaundryCycleEvent(HonBaseEntity, EventEntity):
         super().__init__(coordinator, appliance_id, client)
         self._attr_unique_id = f"{appliance_id}_laundry_cycle"
         self._tracker = CycleTracker()
-        self._pending: list[Callable[[], None]] = []
+        # The confirmations waiting, each with the reading that scheduled it.
+        self._pending: list[_Pending] = []
 
     def _reading(self) -> tuple[str, str]:
         return (
@@ -65,28 +76,38 @@ class HonLaundryCycleEvent(HonBaseEntity, EventEntity):
             self._drop_pending()
         else:
             reading = self._reading()
+            # A new reading cancels what an earlier one scheduled: an event fires after
+            # 10 s on the reading that made it, never on a later return to that reading.
+            self._drop_pending(keep=reading)
             for name, data in self._tracker.observe(*reading, time.monotonic()):
                 self._schedule(name, {**data, "program": self._get_attr("programName")}, reading)
         super()._handle_coordinator_update()
 
     def _schedule(self, name: str, data: dict, reading: tuple[str, str]) -> None:
-        cancel: Callable[[], None] | None = None
+        pending = _Pending(reading)
 
         async def _confirm(_now) -> None:
-            # A coroutine: async_call_later runs it on the event loop.
-            if cancel in self._pending:
-                self._pending.remove(cancel)
+            # A coroutine: async_call_later runs it on the event loop. Gone from the
+            # list, it was dropped after its timer went off: it fires nothing.
+            if pending not in self._pending:
+                return
+            self._pending.remove(pending)
             if self.available and self._reading() == reading:
                 self._trigger_event(name, data)
                 self.async_write_ha_state()
 
-        cancel = async_call_later(self.hass, CONFIRM_SECONDS, _confirm)
-        self._pending.append(cancel)
+        pending.cancel = async_call_later(self.hass, CONFIRM_SECONDS, _confirm)
+        self._pending.append(pending)
 
-    def _drop_pending(self) -> None:
-        for cancel in self._pending:
-            cancel()
-        self._pending.clear()
+    def _drop_pending(self, keep: tuple[str, str] | None = None) -> None:
+        """Cancel the confirmations waiting, but those scheduled by the reading `keep`."""
+        kept = []
+        for pending in self._pending:
+            if pending.reading == keep:
+                kept.append(pending)
+            else:
+                pending.cancel()
+        self._pending = kept
 
     async def async_will_remove_from_hass(self) -> None:
         self._drop_pending()

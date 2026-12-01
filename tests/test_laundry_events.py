@@ -84,10 +84,14 @@ class LaundryCycleEntityTest(unittest.TestCase):
             {"wm-1": {"type": "WM", "name": "WM", "attributes": self.attrs, "settings": {}}}
         )
         self.later = []
+        self.cancelled = []
         self._orig = event_platform.async_call_later
-        event_platform.async_call_later = (
-            lambda hass, delay, action: self.later.append(action) or (lambda: None)
-        )
+
+        def call_later(hass, delay, action):
+            self.later.append(action)
+            return lambda: self.cancelled.append(action)
+
+        event_platform.async_call_later = call_later
         self.entity = event_platform.HonLaundryCycleEvent(self.coordinator, "wm-1")
         self.entity.hass = object()
         self.entity.async_write_ha_state = lambda: None
@@ -115,3 +119,39 @@ class LaundryCycleEntityTest(unittest.TestCase):
         for action in self.later:
             asyncio.run(action(None))
         self.assertEqual([], getattr(self.entity, "fired", []))
+
+    def _due(self) -> None:
+        """Run the confirmations whose timer goes off now, as HA would: not the cancelled."""
+        due, self.later = self.later, []
+        for action in due:
+            if action not in self.cancelled:
+                asyncio.run(action(None))
+
+    def test_a_reading_that_changes_then_returns_fires_once_after_a_full_wait(self) -> None:
+        # t=0 7/10, t=3 running, t=8 7/10 again: the t=0 wait is cancelled at t=3, so
+        # the event fires once, from the t=8 reading, and not after two seconds.
+        self._push(machMode="7", prPhase="10")
+        first = list(self.later)
+        self._push(machMode="2", prPhase="11")
+        self.assertEqual(first, self.cancelled)
+        self._push(machMode="7", prPhase="10")
+        self._due()
+        names = [name for name, _ in getattr(self.entity, "fired", [])]
+        self.assertEqual([ev.PROGRAM_FINISHED], names)
+
+    def test_a_wait_dropped_after_its_timer_went_off_fires_nothing(self) -> None:
+        self._push(machMode="7", prPhase="10")
+        stale = list(self.later)
+        self._push(machMode="2", prPhase="11")
+        self.attrs.update(machMode="7", prPhase="10")  # the same reading, no update yet
+        for action in stale:  # the timer had gone off before the update cancelled it
+            asyncio.run(action(None))
+        self.assertEqual([], getattr(self.entity, "fired", []))
+
+    def test_a_repeat_of_the_same_reading_keeps_the_wait(self) -> None:
+        self._push(machMode="7", prPhase="10")
+        self._push(machMode="7", prPhase="10")
+        self.assertEqual([], self.cancelled)
+        self._due()
+        self.assertEqual(1, len(self.entity.fired))
+

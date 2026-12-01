@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A cycle event no longer fires early, or twice, when the reading flickers**: if the
+  washer's state changed and came back within the 10 seconds an event waits, the first
+  wait still fired, after less than 10 seconds on that state, and the second fired the
+  same event again. A new reading now cancels the waits of the previous one, so the
+  event fires once, after a full 10 seconds.
 - **The appliances notice also watches an account set up with no appliances**: on an
   account that had none when Home Assistant started, the six-hourly check never ran, so
   the first appliance added to it never raised the notice in Repairs. It now does.
