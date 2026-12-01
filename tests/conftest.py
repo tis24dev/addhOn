@@ -692,3 +692,26 @@ _install_restore_state_stub()
 _install_selector_stubs()
 _install_service_helper_stubs()
 _ensure_yarl()
+
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _fresh_login_gates(monkeypatch):
+    """Each test starts with no sign-in history and no minimum gap between sign-ins.
+
+    The gates (client/transport/connection.py) are per account and live in the
+    module, so they would carry one test's sign-ins into the next; and the tests of
+    the re-auth ladder sign in twice within milliseconds on purpose. The gap is
+    pinned to 15 s again by the tests of the gate itself.
+    """
+    try:
+        from custom_components.addhon.client.transport import connection
+    except Exception:  # noqa: BLE001 - a test that never loads the transport
+        yield
+        return
+    connection._LOGIN_GATES.clear()
+    monkeypatch.setattr(connection, "_MIN_LOGIN_GAP_S", 0.0)
+    yield
+    connection._LOGIN_GATES.clear()

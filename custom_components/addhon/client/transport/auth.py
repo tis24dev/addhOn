@@ -805,6 +805,14 @@ class HonAuth:
         ) as resp:
             if resp.status >= 400:
                 self._diagnostic_response("refresh", resp, b"", started)
+                # A refresh held back by a rate limit or a server fault says nothing
+                # about the token: raised transient (the texts connection.py raises for
+                # the same statuses), so the connection does not answer it with a
+                # sign-in with the password (owner's decision of 2026-11-27).
+                if resp.status == 429:
+                    raise RuntimeError("hOn rate limited (status 429)")
+                if resp.status >= 500:
+                    raise RuntimeError(f"hOn server error (status {resp.status})")
                 return False
             data = await resp.json(content_type=None)
             self._diagnostic_response("refresh", resp, b"", started)

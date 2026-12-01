@@ -996,5 +996,72 @@ class ConnectionCreateCleanupTest(unittest.TestCase):
         self.assertIs(captured["auth_trace"], trace)
 
 
+
+class LoginGateTest(unittest.TestCase):
+    """The sign-in with the password, held back per account (decisions of 2026-11-27)."""
+
+    def setUp(self) -> None:
+        from custom_components.addhon.client.transport import connection
+
+        self.mod = connection
+        connection._LOGIN_GATES.clear()
+        self._gap = connection._MIN_LOGIN_GAP_S
+        connection._MIN_LOGIN_GAP_S = 15.0
+
+    def tearDown(self) -> None:
+        self.mod._MIN_LOGIN_GAP_S = self._gap
+        self.mod._LOGIN_GATES.clear()
+
+    def _auth(self, error=None):
+        class Auth(FakeAuth):
+            calls = 0
+
+            async def authenticate(self) -> None:
+                type(self).calls += 1
+                if error is not None:
+                    raise error
+                self.cognito_token, self.id_token = "C", "I"
+
+        return Auth()
+
+    def test_two_sign_ins_closer_than_15_s_are_held_back(self) -> None:
+        from custom_components.addhon.error_codes import RATE_LIMITED, classify
+
+        auth = self._auth()
+        conn = _conn(auth, FakeSession([]))
+        asyncio.run(conn._password_login())
+        with self.assertRaises(RuntimeError) as caught:
+            asyncio.run(_conn(auth, FakeSession([]))._password_login())  # same account
+        self.assertIs(RATE_LIMITED, classify(caught.exception))
+        self.assertEqual(1, type(auth).calls)
+
+    def test_a_rate_limited_sign_in_waits_60_s_then_doubles_up_to_900(self) -> None:
+        self.mod._MIN_LOGIN_GAP_S = 0.0
+        auth = self._auth(RuntimeError("hOn rate limited (status 429)"))
+        conn = _conn(auth, FakeSession([]))
+        gate = self.mod._login_gate("u@x")
+        waits = []
+        for _ in range(6):
+            gate.held_until = 0.0  # let the next attempt through
+            with self.assertRaises(RuntimeError):
+                asyncio.run(conn._password_login())
+            waits.append(gate.wait)
+        self.assertEqual([60.0, 120.0, 240.0, 480.0, 900.0, 900.0], waits)
+
+    def test_a_successful_sign_in_clears_the_wait(self) -> None:
+        self.mod._MIN_LOGIN_GAP_S = 0.0
+        gate = self.mod._login_gate("U@X ")  # same account, any case and spacing
+        gate.wait = 480.0
+        asyncio.run(_conn(self._auth(), FakeSession([]))._password_login())
+        self.assertEqual((0.0, 0.0), (gate.wait, gate.held_until))
+
+    def test_a_wrong_password_is_not_a_rate_limit(self) -> None:
+        self.mod._MIN_LOGIN_GAP_S = 0.0
+        conn = _conn(self._auth(NativeAuthError("login: failed (status 200)")), FakeSession([]))
+        with self.assertRaises(NativeAuthError):
+            asyncio.run(conn._password_login())
+        self.assertEqual(0.0, self.mod._login_gate("u@x").wait)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,14 +14,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
 import aiohttp
 
 from ...error_codes import AUTH_REFRESH as AUTH_REFRESH_CODE
-from ...error_codes import DECODE_ERROR
+from ...error_codes import DECODE_ERROR, RATE_LIMITED, classify
 from ..budget import AUTH_FULL, AUTH_REFRESH, MFA_RESUME
 from ..budget import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
 from ..budget import SOCK_READ_TIMEOUT as _SOCK_READ_TIMEOUT
@@ -47,6 +50,32 @@ _LOGGER = logging.getLogger(__name__)
 # CALLER's budget that is deliberately smaller (a single POST is worth 40s, a
 # nine-hop login 184s). Without the suspension the outer scope always fired first and
 # the login was reported as "load_appliances timed out" -- issue #76 itself.
+
+
+# The sign-in with the password, held back per account (owner's decisions of
+# 2026-11-27, apk2/analysis/repo-esterni-2026-11-27/G-robustezza.md C): at least
+# _MIN_LOGIN_GAP_S between two sign-ins, and after a sign-in the cloud refused with a
+# rate limit a wait from 60 s doubling to 900 s, cleared by the next sign-in that
+# succeeds. The gates live in the module, keyed by account, so a HonClient rebuilt by a
+# setup retry or a reauth finds the same one. Nothing held them back before: a refused
+# refresh, a reauth and a setup retry could each send the credentials within seconds.
+_MIN_LOGIN_GAP_S = 15.0
+_RATE_LIMIT_WAIT_FIRST_S = 60.0
+_RATE_LIMIT_WAIT_MAX_S = 900.0
+
+
+@dataclass
+class _LoginGate:
+    last_start: float = -math.inf
+    held_until: float = 0.0
+    wait: float = 0.0
+
+
+_LOGIN_GATES: dict[str, _LoginGate] = {}
+
+
+def _login_gate(email: str) -> _LoginGate:
+    return _LOGIN_GATES.setdefault(email.strip().lower(), _LoginGate())
 
 
 class HonConnection:
@@ -181,7 +210,7 @@ class HonConnection:
                 if _need_auth():
                     with phase("auth", self._phase_tracker):
                         async with _budgeted(AUTH_FULL, suspends_caller=True):
-                            await self.auth.authenticate()
+                            await self._password_login()
                     self._refresh_token = self.auth.refresh_token
                     self._refresh_gen += 1
         return build_auth_headers(self.auth.cognito_token, self.auth.id_token, headers)
@@ -190,6 +219,34 @@ class HonConnection:
     def refresh_generation(self) -> int:
         """The generation of the tokens held now (see `_refresh_gen`)."""
         return self._refresh_gen
+
+    async def _password_login(self) -> None:
+        """`auth.authenticate()` through the account's login gate (see _LoginGate).
+
+        Held back, it raises a transient rate-limit error at once (the caller retries on
+        its own schedule) instead of waiting inside a request's budget.
+        """
+        gate = _login_gate(self._email)
+        now = time.monotonic()
+        allowed_at = max(gate.last_start + _MIN_LOGIN_GAP_S, gate.held_until)
+        if now < allowed_at:
+            err = RuntimeError(
+                f"hOn rate limited (status 429, sign-in held back {math.ceil(allowed_at - now)} s)"
+            )
+            err.error_code = RATE_LIMITED  # type: ignore[attr-defined]
+            raise err
+        gate.last_start = now
+        try:
+            await self.auth.authenticate()
+        except Exception as err:
+            if classify(err) is RATE_LIMITED:
+                gate.wait = min(
+                    max(gate.wait * 2, _RATE_LIMIT_WAIT_FIRST_S), _RATE_LIMIT_WAIT_MAX_S
+                )
+                gate.held_until = time.monotonic() + gate.wait
+            raise
+        gate.wait = 0.0
+        gate.held_until = 0.0
 
     async def refresh_after_rejection(self, gen_at_send: int) -> None:
         # Recovery refresh after the server rejected the tokens of generation
@@ -260,7 +317,7 @@ class HonConnection:
                 with phase("auth", self._phase_tracker):
                     async with _budgeted(AUTH_FULL, suspends_caller=True):
                         await self.create()
-                        await self.auth.authenticate()
+                        await self._password_login()
             except asyncio.CancelledError:
                 # A cancellation is specific to THIS task, not a shared auth failure:
                 # caching it in _reauth_error would re-raise it into sibling requests

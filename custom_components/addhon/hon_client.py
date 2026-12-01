@@ -1291,6 +1291,10 @@ class HonClient:
                     "custom_components.addhon.client.transport.api logger."
                 )
 
+            # The first rate limit of the round stops it: no retry on that appliance, no
+            # request for the ones after it (owner's decision of 2026-11-27). Three
+            # attempts per appliance kept hitting a cloud that had just said "too many".
+            round_rate_limited: BaseException | None = None
             for idx, appliance in enumerate(appliances, 1):
                 try:
                     _LOGGER.debug(
@@ -1301,8 +1305,8 @@ class HonClient:
                         redact_mac(_get_mac(appliance)) or "<no-mac>",
                         redact_id(_get_name(appliance)),
                     )
-                    last_err = None
-                    for attempt in range(3):
+                    last_err = round_rate_limited
+                    for attempt in range(0 if round_rate_limited is not None else 3):
                         try:
                             await asyncio.get_running_loop().run_in_executor(
                                 None, self._update_appliance_sync, appliance
@@ -1311,6 +1315,9 @@ class HonClient:
                             break
                         except Exception as err:
                             last_err = err
+                            if is_rate_limited_text(_error_text(err)):
+                                round_rate_limited = err
+                                break
                             if _is_retryable_server_error(err) and attempt < 2:
                                 wait = 5 * (attempt + 1)
                                 _LOGGER.warning(

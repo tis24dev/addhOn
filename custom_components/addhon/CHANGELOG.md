@@ -28,6 +28,14 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **Favourites saved in the hOn app keep their settings**: a favourite stores its values
   inside the saved command, and addhOn read them only beside it, so a favourite programme
   started with the programme's defaults. Both places are read now.
+- **Fewer sign-ins with the password, and none while the cloud is rate-limiting**:
+  addhOn signed in again with the password as soon as a token refresh failed, even
+  when the refresh had only been turned away by a rate limit or a server error, and
+  nothing kept two sign-ins apart. Such a refresh now just waits for the next try;
+  two sign-ins of the same account are at least 15 seconds apart; after a sign-in
+  refused for too many requests the next one waits 1 minute, then 2, 4, 8 and up to 15,
+  until one succeeds. A poll that meets a rate limit stops there instead of retrying
+  three times per appliance.
 - **Groundwork for the hOn app's current sign-in (CIAM)**: the official app no longer
   signs in the way addhOn does today. addhOn now carries the app's new sign-in next to
   the current one, unused: no entry switches to it, and nothing changes for anyone. It

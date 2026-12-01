@@ -1225,6 +1225,34 @@ class DiscoveryLogRedactionTest(unittest.TestCase):
         self.assertNotIn(nick1, str(ctx.exception))  # nor the raised coded error
         self.assertNotIn(nick2, str(ctx.exception))
 
+    def test_the_first_rate_limit_stops_the_round(self) -> None:
+        # Owner's decision of 2026-11-27: no retry on a 429, and no request for the
+        # appliances after it in the same round.
+        apps = [
+            types.SimpleNamespace(
+                mac_address=f"AA:BB:CC:DD:EE:{n}", unique_id=f"AA:BB:CC:DD:EE:{n}",
+                appliance_type="REF", nick_name=f"n{n}",
+                attributes={}, settings={}, statistics={},
+            )
+            for n in ("11", "22")
+        ]
+        c = HonClient(email="e@x", password="p")
+        c._first_poll_done = True
+        calls = []
+
+        async def fake_get_appliances():
+            return apps
+
+        def limited(appliance):
+            calls.append(appliance.nick_name)
+            raise RuntimeError("hOn rate limited (status 429)")
+
+        c.async_get_appliances = fake_get_appliances  # type: ignore[assignment]
+        c._update_appliance_sync = limited  # type: ignore[assignment]
+        with self.assertRaises(Exception):
+            asyncio.run(c.async_get_appliances_data())
+        self.assertEqual(["n11"], calls)
+
     def test_the_all_failed_wrapper_forwards_the_phase_of_its_cause(self) -> None:
         # `__init__.py` reads `phase` off the wrapper and never walks `__cause__`, so a
         # wrapper that drops it files phase=null in Download Diagnostics for a cause that
