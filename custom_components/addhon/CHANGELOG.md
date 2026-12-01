@@ -11,6 +11,12 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The error sensor of washers, washer-dryers and dryers shows the code the app
+  shows**: the appliance reports its faults as a set of bits, and the app turns that into
+  an error code. The sensor showed the raw value instead, so a fault could read as a
+  number the app never displays. It now shows the same code as the app, and its new
+  `codes` attribute lists every fault when more than one is active. "No error" ('0' or
+  '00') reads as before. The Laundry Centre keeps its raw values.
 - **New ECO mode switch for air conditioners, as the official app does it**: on units
   whose programmes offer Eco, a new switch restarts the running mode with Eco on or off,
   the way the app's programme screen sends it. Turning it on also sets what the app sets

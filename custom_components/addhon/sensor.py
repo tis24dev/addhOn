@@ -121,6 +121,7 @@ from .air_purifier import (
     filter_remaining,
     normalize_error,
 )
+from .appliance_errors import error_codes, error_state
 from .debug_utils import redact_id
 from .hpwh import (
     HPWH_DATE,
@@ -473,11 +474,15 @@ _PHASE_DRY = HonSensorEntityDescription(
     options=sorted(set(TUMBLE_DRYER_PHASE_MAP.values())),
     value_fn=_phase_dry,
 )
+# The washer, washer-dryer and dryer fault register, shown as the app shows it: the
+# raw value is a hex bitmask and the app keeps the code of its lowest set bit
+# (`errorBitmask`, apk2 decomp.txt @1551402-1551498; see appliance_errors). Every
+# code goes in the `codes` attribute (HonErrorsSensor).
 _ERRORS = HonSensorEntityDescription(
     key="errors",
     icon="mdi:alert-circle-outline",
     attr_key=WM_ATTR_ERRORS,
-    value_fn=_as_text,
+    value_fn=error_state,
 )
 _DELAY = HonSensorEntityDescription(
     key="delay_time",
@@ -1593,7 +1598,9 @@ _LC: tuple[HonSensorEntityDescription, ...] = (
     _lc_row(_REMAINING, "WM", "WMremainingTimeMM", attr_fallbacks=("WMremainingTimeHH",)),
     _lc_row(_PROGRAM_NAME, "WM", "WMprogramName"),
     _lc_row(_PHASE_WASH, "WM", "WMprPhase", value_fn=lc_wash_phase),
-    _lc_row(_ERRORS, "WM", "WMerrors"),
+    # Raw, as before: the app decodes only the `errors` key itself (@1529284-1529300,
+    # @3398700-3398775), never the unit-prefixed ones of a Laundry Centre.
+    _lc_row(_ERRORS, "WM", "WMerrors", value_fn=_as_text),
     _lc_row(_by_key(_WASH_CONSUMPTION, "total_washes"), "WM", "WMtotalWashCycle"),
     _lc_row(_by_key(_WASH_CONSUMPTION, "total_water"), "WM", "WMtotalWaterUsed"),
     _lc_row(_by_key(_WASH_CONSUMPTION, "current_water"), "WM", "WMcurrentWaterUsed"),
@@ -1606,7 +1613,7 @@ _LC: tuple[HonSensorEntityDescription, ...] = (
     _lc_row(_REMAINING, "TD", "TDremainingTimeMM", attr_fallbacks=("TDremainingTimeHH",)),
     _lc_row(_PROGRAM_NAME, "TD", "TDprogramName"),
     _lc_row(_PHASE_DRY, "TD", "TDprPhase", value_fn=lc_dry_phase),
-    _lc_row(_ERRORS, "TD", "TDerrors"),
+    _lc_row(_ERRORS, "TD", "TDerrors", value_fn=_as_text),
     # Neutral name on purpose: whether this is the time left or the set duration is not
     # known (117 on the dump, during the anti-crease); the app never reads it.
     HonSensorEntityDescription(
@@ -1735,6 +1742,9 @@ async def async_setup_entry(
                 # The table depends on the model's platform, which a value_fn cannot
                 # see (#112).
                 entity_class = HonWashPhaseSensor
+            elif description is _ERRORS:
+                # Every code of the register, which a value_fn cannot publish.
+                entity_class = HonErrorsSensor
             elif description is _DELAY and app_type in (APPLIANCE_WM, APPLIANCE_WD):
                 # A model that counts the delay to the end of the cycle needs the
                 # programme's duration and the start history (#131).
@@ -2018,6 +2028,22 @@ class HonWashPhaseSensor(HonSensor):
     @property
     def native_value(self):
         return wash_phase(self._get_attr(self.entity_description.attr_key), self._hqd)
+
+
+class HonErrorsSensor(HonSensor):
+    """The washer / washer-dryer / dryer fault register, decoded as the app decodes it.
+
+    The state is the code the app shows (`error_state`); the `codes` attribute holds
+    every code the register carries, lowest bit first, and is empty with no fault.
+    """
+
+    @property
+    def _raw_errors(self):
+        return self._get_attr(self.entity_description.attr_key)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        return {"codes": error_codes(self._raw_errors)}
 
 
 class HonWashDelaySensor(HonSensor):
