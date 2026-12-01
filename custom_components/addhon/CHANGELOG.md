@@ -52,6 +52,13 @@ the notes were generated automatically carry a link to their diff instead of a s
   refused for too many requests the next one waits 1 minute, then 2, 4, 8 and up to 15,
   until one succeeds. A poll that meets a rate limit stops there instead of retrying
   three times per appliance.
+- **Cycle events for washers and washer-dryers**: a new "Cycle" event entity fires
+  "Program finished" (with whether a care phase follows), "Care phase started",
+  "Care phase finished" (anti-crease or Keep Fresh) and "Cycle ended", for use in
+  automations. Each event fires only once the appliance has held that state for 10
+  seconds, and none fires from the state found when Home Assistant starts. The event
+  carries the programme, the phase and, when Home Assistant saw the cycle start, its
+  duration in minutes.
 - **New setups and re-authentications sign in the way the hOn app does today**: the
   official app no longer signs in the way addhOn has so far. A new setup, and any
   re-authentication, now uses the app's current sign-in; tested live, appliances,

@@ -145,6 +145,21 @@
     }
   },
   "entity": {
+    "event": {
+      "laundry_cycle": {
+        "name": "Cycle",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "program_finished": "Programme terminé",
+              "care_started": "Phase d'entretien commencée",
+              "care_finished": "Phase d'entretien terminée",
+              "cycle_ended": "Cycle terminé"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "state": {
         "name": "État",

@@ -144,7 +144,7 @@ def _install_shared_entity_stubs() -> None:
 
 
 def _install_entity_platform_stubs() -> None:
-    """Shared entity-platform stubs: `binary_sensor`, `date`, `fan`, `light`,
+    """Shared entity-platform stubs: `binary_sensor`, `date`, `event`, `fan`, `light`,
     `number`, `select`, `sensor`, `switch` and `time`.
 
     Installed here rather than per test module: each of these is imported by
@@ -412,6 +412,25 @@ def _install_entity_platform_stubs() -> None:
     date = _ensure_module("homeassistant.components.date")
     components.date = date
     date.DateEntity = getattr(date, "DateEntity", type("DateEntity", (), {}))
+
+    # The laundry cycle events (decision of 2026-12-01): the entity records what it
+    # fires, as HA's EventEntity._trigger_event stores the last event.
+    event_platform = _ensure_module("homeassistant.components.event")
+    components.event = event_platform
+
+    def _trigger_event(self, event_type, event_attributes=None):
+        self.fired = [*getattr(self, "fired", []), (event_type, dict(event_attributes or {}))]
+
+    event_platform.EventEntity = getattr(
+        event_platform,
+        "EventEntity",
+        type("EventEntity", (), {"_trigger_event": _trigger_event}),
+    )
+    # The cycle event confirms after a delay; tests replace it with their own.
+    helpers_event = _ensure_module("homeassistant.helpers.event")
+    helpers_event.async_call_later = getattr(
+        helpers_event, "async_call_later", lambda hass, delay, action: (lambda: None)
+    )
 
     # Its sterilization time (block 5): a fixed-key entity too, the base is enough.
     time_platform = _ensure_module("homeassistant.components.time")
