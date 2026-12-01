@@ -27,13 +27,21 @@ from _golden import REPO, install_stubs  # noqa: E402
 
 install_stubs()
 
-from custom_components.addhon import switch  # noqa: E402
+from custom_components.addhon import number, switch  # noqa: E402
 from custom_components.addhon.client.engine.appliance import HonAppliance  # noqa: E402
 from custom_components.addhon.client.transport.api import HonApi  # noqa: E402
 from custom_components.addhon.const import APPLIANCE_WC, DOMAIN  # noqa: E402
+from custom_components.addhon.wine_cellar import whole_degrees  # noqa: E402
 
 _FIXTURE = REPO / "tests" / "fixtures" / "wc_testwc_demo" / "catalog.json"
 DEMO = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+
+
+def _without_start_program() -> dict[str, Any]:
+    """The demo catalogue as a cellar with no programme catalogue would serve it."""
+    return {
+        name: body for name, body in DEMO["commands"].items() if name != "startProgram"
+    }
 
 
 class _Response:
@@ -225,6 +233,44 @@ class WineCellarLightTest(unittest.IsolatedAsyncioTestCase):
         settings = cellar.appliance.commands["settings"].parameters
         for name in ("tempSel", "tempSelZ2"):
             self.assertIn(name, settings, name)
+
+
+class WholeDegreesTest(unittest.IsolatedAsyncioTestCase):
+    """Read, step and write a zone in whole degrees, as the app does (decision E)."""
+
+    def test_rounding_is_javascript_math_round(self) -> None:
+        # The HWS77 values of discussion #62 and hon-revived's report, and the half
+        # case where Python's round-half-even and the app's Math.round disagree.
+        cases = {"7.8": 8, "16.1": 16, "17.2": 17, "8.5": 9, "7.5": 8, "-7.5": -7,
+                 "12": 12, 12.0: 12, "": None, None: None, "abc": None, "nan": None}
+        self.assertEqual(cases, {raw: whole_degrees(raw) for raw in cases})
+
+    async def test_the_zone_reads_in_whole_degrees(self) -> None:
+        cellar = await _cellar({"tempSel": "7.8", "tempSelZ2": "16.1"})
+        zone1 = await cellar.entity(number, "target_temp")
+        zone2 = await cellar.entity(number, "target_temp_zone2")
+        self.assertEqual((8.0, 16.0), (zone1.native_value, zone2.native_value))
+
+    async def test_the_step_is_one_degree_within_the_settings_bounds(self) -> None:
+        cellar = await _cellar({"tempSel": "12", "tempSelZ2": "12"})
+        for key in ("target_temp", "target_temp_zone2"):
+            entity = await cellar.entity(number, key)
+            self.assertEqual(
+                (5.0, 20.0, 1.0),
+                (entity.native_min_value, entity.native_max_value, entity.native_step),
+                key,
+            )
+
+    async def test_a_fraction_goes_out_as_a_whole_degree(self) -> None:
+        # On a cellar with no programme catalogue, through `settings` as before.
+        cellar = await _cellar(
+            {"tempSel": "12", "tempSelZ2": "12"}, commands=_without_start_program()
+        )
+        zone1 = await cellar.entity(number, "target_temp")
+        await zone1.async_set_native_value(12.6)
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("settings", body["commandName"])
+        self.assertEqual("13", body["parameters"]["tempSel"])
 
 
 if __name__ == "__main__":

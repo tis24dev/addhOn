@@ -102,6 +102,7 @@ from .ref_programs import (
     active_mode_codes,
     my_zone_codes,
 )
+from .wine_cellar import whole_degrees
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -124,6 +125,10 @@ class HonNumberEntityDescription(NumberEntityDescription):
       the 0 the schema loaded, and a full-group send resets the hood's clock on every
       write. The flag is a bool and carries no command name because the command is
       already resolved per instance by `find_settings_param`.
+    - `whole_degrees` = read, step and write in whole degrees, as the hOn app does for
+      a wine cellar zone (`wine_cellar.whole_degrees`). The bounds stay the live
+      parameter's own; only the reading, the step and the value sent are whole. A
+      setpoint the device declares as an enum keeps its own set.
     """
 
     param: str
@@ -131,6 +136,7 @@ class HonNumberEntityDescription(NumberEntityDescription):
     fallback_max: float = 100.0
     fallback_step: float = 1.0
     sparse: bool = False
+    whole_degrees: bool = False
 
 
 def _temp(
@@ -138,6 +144,7 @@ def _temp(
     param: str,
     translation_key=None,
     mode: NumberMode = NumberMode.BOX,
+    whole_degrees: bool = False,
 ) -> HonNumberEntityDescription:
     """Temperature setpoint (C).
 
@@ -156,6 +163,7 @@ def _temp(
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=mode,
         icon="mdi:thermometer",
+        whole_degrees=whole_degrees,
     )
 
 
@@ -180,9 +188,9 @@ def _temp(
 # widest is the Switch Zone -18..+5, 23 steps), so AUTO buys an escape hatch that never
 # fires and pays for it with the guarantee.
 #
-# The scope stops at this table: the wine cooler's `tempSel` is 5..20 step 0.1
-# (decomp.txt:3495741), 151 notches a tenth of a degree apart that no cursor can aim
-# at, and nobody has asked for the oven's 50..280 step 5 to change shape.
+# The scope stops at this table: the wine cooler's `tempSel` is declared 5..20 step 0.1
+# (decomp.txt:3495741), and nobody has asked for the oven's 50..280 step 5 to change
+# shape. The wine cooler is stepped in whole degrees instead (see `_WINE_NUMBERS`).
 _COOLING_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
     _temp("target_temp_zone1", "tempSelZ1", mode=NumberMode.SLIDER),
     _temp("target_temp_zone2", "tempSelZ2", mode=NumberMode.SLIDER),
@@ -192,11 +200,14 @@ _COOLING_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
     _temp("target_temp_lower", "tempSelLZ", mode=NumberMode.SLIDER),
 )
 
-# Wine cellar (WC): per-zone target + generic (S7).
+# Wine cellar (WC): per-zone target + generic (S7). WHOLE DEGREES, as the hOn app: it
+# shows a zone through `convertReadWCTemp` (`Math.round`, decomp.txt:2086362) and steps
+# it by 1 (decomp.txt:2979476-2979560), while the cellar's `settings` declares the
+# range in tenths. The bounds stay the live parameter's own.
 _WINE_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
-    _temp("target_temp", "tempSel"),
-    _temp("target_temp_zone2", "tempSelZ2"),
-    _temp("target_temp_zone3", "tempSelZ3"),
+    _temp("target_temp", "tempSel", whole_degrees=True),
+    _temp("target_temp_zone2", "tempSelZ2", whole_degrees=True),
+    _temp("target_temp_zone3", "tempSelZ3", whole_degrees=True),
 )
 
 # Oven (OV): cavity target (S7). Oven-appropriate fallback range (50-280 C step 5,
@@ -659,6 +670,9 @@ class HonNumber(HonBaseEntity, NumberEntity):
         self._enum_set = enum_set
         self._attr_translation_key = description.translation_key or description.key
         self._attr_unique_id = f"{appliance_id}_{description.key}"
+        # Whole degrees only over a RANGE: an enum setpoint is a set the device
+        # published, and rounding could step off it.
+        self._whole_degrees = description.whole_degrees and enum_set is None
         # Range snapshot used as fallback; the live bounds are re-read from the
         # parameter on each access (the engine rules can change them at runtime). For an
         # enum the "range" is derived from the discrete set (min/max + a tiling step),
@@ -706,6 +720,8 @@ class HonNumber(HonBaseEntity, NumberEntity):
 
     @property
     def native_step(self) -> float:
+        if self._whole_degrees:
+            return 1.0
         return self._live_range[2]
 
     @property
@@ -713,6 +729,15 @@ class HonNumber(HonBaseEntity, NumberEntity):
         raw = self._get_attr(self.entity_description.param)
         if raw is None:
             return None
+        if self._whole_degrees:
+            whole = whole_degrees(raw)
+            if whole is None:
+                _LOGGER.debug(
+                    "Number debug: native_value not numeric for %s raw=%r",
+                    self.entity_description.param, raw,
+                )
+                return None
+            return float(whole)
         try:
             return float(raw)
         except (ValueError, TypeError):
@@ -851,6 +876,10 @@ class HonNumber(HonBaseEntity, NumberEntity):
             # Snap to the canonical member so the serialize below emits the exact enum
             # string ("2", "10.5"), not the drifted "2.0000001" the cloud would reject.
             value = snapped
+        if self._whole_degrees:
+            # A whole degree, as the app sends it: its control steps by 1, so a value
+            # with a fraction (a service call, an automation) goes out rounded.
+            value = float(whole_degrees(value))
         # ALWAYS send a string: the client's str_to_float does `int(string)` and catches
         # only ValueError, so a fractional float (5.5) would be truncated to 5
         # WITHOUT error. The string "5.5" instead stays 5.5 and the range setter

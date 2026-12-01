@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Wine cellar temperatures in whole degrees**: the zone target temperatures showed
+  the tenths the cellar reports (7.8 for 8, 16.1 for 16) and stepped by 0.1. They now
+  read rounded to the whole degree, step by 1 and send whole degrees, as the hOn app
+  does. An automation that sets a fraction sends it rounded.
 - **The wine cellar light sends only the light**: switching the light on or off also
   sent both zone target temperatures, read back from the cellar, which can hold a value
   the cellar had refused (discussion #62). The light now sends `lightStatus` alone, as
