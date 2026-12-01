@@ -466,12 +466,13 @@ class ResendGateTest(unittest.TestCase):
         self.assertEqual(120.0, gate.wait)
         self.assertGreater(gate.held_until, self.now + 100)
 
-    def test_a_resend_right_after_the_sign_in_waits_out_the_gap(self) -> None:
+    def test_a_resend_right_after_the_sign_in_goes_out_with_no_gap(self) -> None:
+        # Only the user asks for a resend: no minimum gap, neither waited nor refused.
         gate = self.mod._login_gate("user@example.com")
         gate.last_start = self.now  # the sign-in that asked for a code
         session = _Session(authorize=[(200, {"session_id": "S2", "mfa_required": True})])
         context = self._resend(session)
-        self.assertEqual([15.0], self.slept)
+        self.assertEqual([], self.slept)
         self.assertEqual("S2", context.session_id)
         self.assertEqual(["authorize"], [step for _, step, _ in session.calls])
 

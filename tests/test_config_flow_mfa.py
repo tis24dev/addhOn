@@ -362,6 +362,26 @@ class MfaFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(2, client.sent)  # initial + resend
         self.assertEqual([], client.submitted)
 
+    async def test_ciam_entry_does_not_resend_the_code_the_sign_in_sent(self) -> None:
+        from custom_components.addhon.client.transport.ciam_protocol import CiamMfaContext
+
+        client = _FakeMfaClient()
+
+        async def challenge(hass, data, **kwargs):
+            err = MFAChallengeRequired(CiamMfaContext(session_id="S1", code_verifier="V"))
+            err.client = client
+            raise err
+
+        self._patch_validate(challenge)
+        flow = _make_flow(_FakeEntry())
+        result = await flow.async_step_user({"email": "p@x.com", "password": "p"})
+
+        self.assertEqual("2fa", result["step_id"])
+        self.assertEqual({}, result["errors"])
+        self.assertEqual(0, client.sent)  # the authorize that asked for it sent it
+        result = await flow.async_step_2fa({"code": "", "resend": True})
+        self.assertEqual(1, client.sent)  # another code only when the user asks
+
     async def test_reauth_challenge_updates_entry(self) -> None:
         entry = _FakeEntry()
         client = _FakeMfaClient(refresh_token="RT-RE")

@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **No second 2FA code on the new sign-in**: entering the code step sent another code
+  right after the sign-in that had already sent one. The step now waits for the code
+  already on its way, and a new one goes out only when you ask for it, held back only
+  while the account is rate limited.
 - **The ECO mode switch sees Eco turned on from the hOn app**: an Eco start sent from
   the app or another phone after Home Assistant started was not seen until a reload, so
   the switch stayed off. It now reads the last start the cloud reports at every

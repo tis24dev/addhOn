@@ -123,13 +123,16 @@ class CiamAuth(CiamTokenState):
 
     async def resend_mfa_code(
         self,
-        context: CiamMfaContext,
+        context: CiamMfaContext,  # moved to the session of the new authorize
         gate: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]] | None = None,
     ) -> None:
         """A new code is a new sign-in, as in the app: the context moves to its session.
 
-        It sends the password, so `gate`, the connection's per-account sign-in gate,
-        runs it when given: a rate limit holds it back and lengthens the hold.
+        Only the user asks for it: the authorize that answered `mfa_required` already
+        sent the first code (decomp.txt @3531516-3531518). It sends the password, so
+        `gate`, the connection's per-account sign-in gate, runs it when given: refused
+        while a rate limit holds the account back, with no minimum gap, and a rate
+        limit on the resend lengthens the hold.
         """
         try:
             fresh = await (gate(self._authorize) if gate is not None else self._authorize())

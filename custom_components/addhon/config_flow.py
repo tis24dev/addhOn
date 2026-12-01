@@ -21,6 +21,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .client.transport.auth import MFAChallengeRequired, MFACodeInvalid
+from .client.transport.ciam_protocol import CiamMfaContext
 from .client.transport.values import AUTH_BACKEND_CIAM, AUTH_BACKEND_SALESFORCE
 from .const import (
     CONF_AUTH_BACKEND,
@@ -538,7 +539,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # The challenge state is gone (timed out / stale flow): start over.
             return self.async_abort(reason="mfa_no_challenge")
 
-        if user_input is None:
+        if user_input is None and isinstance(self._mfa_context, CiamMfaContext):
+            # First entry on CIAM: the authorize that answered mfa_required already sent
+            # the code, as in the app; another one is only the user's to ask for.
+            _LOGGER.debug("ConfigFlow debug: 2FA code already sent by the sign-in")
+        elif user_input is None:
             # First entry: actually SEND the code (loading the page does not email it).
             try:
                 await self.hass.async_add_executor_job(

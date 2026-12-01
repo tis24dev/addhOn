@@ -230,22 +230,21 @@ class HonConnection:
         await self._through_login_gate(self.auth.authenticate)
 
     async def _through_login_gate(
-        self, send: Callable[[], Awaitable[Any]], *, wait_for_gap: bool = False
+        self, send: Callable[[], Awaitable[Any]], *, hold_only: bool = False
     ) -> Any:
         """Run `send`, a request carrying the password, through the account's gate.
 
-        `wait_for_gap` waits out the rest of the minimum gap instead of refusing: the
-        CIAM code resend, which the 2FA step sends right after the sign-in that asked
-        for the code. A hold after a rate limit refuses it all the same.
+        `hold_only` checks only the hold after a rate limit, not the minimum gap: the
+        CIAM code resend, which only the user asks for (the authorize that answered
+        `mfa_required` already sent the first code, as in the app).
         """
         gate = _login_gate(self._email)
         now = time.monotonic()
-        if wait_for_gap and now >= gate.held_until:
-            gap_left = gate.last_start + _MIN_LOGIN_GAP_S - now
-            if gap_left > 0:
-                await asyncio.sleep(gap_left)
-                now = time.monotonic()
-        allowed_at = max(gate.last_start + _MIN_LOGIN_GAP_S, gate.held_until)
+        allowed_at = (
+            gate.held_until
+            if hold_only
+            else max(gate.last_start + _MIN_LOGIN_GAP_S, gate.held_until)
+        )
         if now < allowed_at:
             err = RuntimeError(
                 f"hOn rate limited (status 429, sign-in held back {math.ceil(allowed_at - now)} s)"
@@ -515,10 +514,10 @@ class HonConnection:
         # not only on a resend, so the leak was on the normal 2FA path.
         with phase("auth/mfa_send", self._phase_tracker):
             if isinstance(self.auth, CiamAuth):
-                # A CIAM resend is a new authorize with the password: the account's
-                # sign-in gate holds it back as it holds back every sign-in.
+                # A CIAM resend is a new authorize with the password, asked for by the
+                # user: refused while a rate limit holds the account's sign-in back.
                 await self.auth.resend_mfa_code(
-                    context, gate=partial(self._through_login_gate, wait_for_gap=True)
+                    context, gate=partial(self._through_login_gate, hold_only=True)
                 )
             else:
                 await self.auth.resend_mfa_code(context)
