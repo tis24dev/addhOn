@@ -11,6 +11,9 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **One request less per appliance at start**: the first update after the start read
+  again the state the start had read seconds before. It now uses that state when it is
+  under a minute old.
 - **Statistics and cleaning counters read every 10 minutes instead of every minute**:
   each appliance cost three requests a minute to the hOn cloud, two of them for
   counters that move only when a cycle ends. They are now read at most every 10

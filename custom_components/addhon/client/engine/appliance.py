@@ -1269,6 +1269,8 @@ class HonAppliance:
         self._context_reads_started += 1
         order = self._context_reads_started
         asked = datetime.now(timezone.utc)
+        # The clock `update()` reads (`context_read_within`), naive local as there.
+        started = datetime.now()
         attributes = await self.api.load_attributes(self)
         log = self._cycle_log
         if order < self._context_read_applied:
@@ -1282,6 +1284,11 @@ class HonAppliance:
                     _LOGGER.debug("Cycle log failed", exc_info=True)
             return False
         self._context_read_applied = order
+        # Every applied read counts as the last one, the setup's included (B7-6): only
+        # `update()` set the clock before, so the first poll read again the context
+        # the setup had read seconds earlier.
+        if self._last_update is None or self._last_update < started:
+            self._last_update = started
         activity = attributes.get("activity", _UNREAD)
         rows: list[_cycle_log.ShadowRow] = []
         for name, values in attributes.pop("shadow", {}).get("parameters", {}).items():
@@ -1627,6 +1634,25 @@ class HonAppliance:
             return False
         window = self._MINIMAL_UPDATE_INTERVAL if seconds is None else seconds
         return self._last_update >= datetime.now() - timedelta(seconds=window)
+
+    def reuse_context(self, max_age: float) -> bool:
+        """Take the context read less than `max_age` s ago as this poll's (B7-6).
+
+        For the first poll, which used to read again the context the setup had just
+        read. What `update()` does around a read still runs on the context held: the
+        followed list, the settings sync (the setup's read is not followed by one) and
+        the follow of a new cycle, whose baseline the first poll sets. False, and
+        nothing done, when the last read is older or there was none.
+        """
+        if not self.context_read_within(max_age):
+            return False
+        follow = self.appliance_type in self._FOLLOWED_TYPES
+        if follow:
+            self._apply_followed_list()
+        self.sync_params_to_command("settings")
+        if follow:
+            self._follow_new_cycle()
+        return True
 
     async def update(self, force: bool = False) -> Optional[bool]:
         """Read the context, unless the last read is under 5 s old and not `force`d.

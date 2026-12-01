@@ -54,6 +54,10 @@ _LOGGER = logging.getLogger(__name__)
 # The hOn client is entirely native (client/): the session comes from
 # client.factory.create_session. The BABYCARE fix is native in the enum class.
 
+# The first poll takes a context the setup read less than this many seconds ago as its
+# own instead of reading it again (owner's decision of 2026-12-01, B7-6).
+FIRST_POLL_CONTEXT_REUSE = 60  # seconds
+
 _SERIAL_ATTRS = ("serial_number", "serialNumber", "mac_address", "macAddress", "code")
 _CONSUMPTION_ATTRS = (
     "totalElectricityUsed",
@@ -1197,11 +1201,21 @@ class HonClient:
             # Attempt 1: standard update()
             if hasattr(appliance, "update") and callable(appliance.update):
                 try:
-                    # B7-2: a context read under 5 s ago (a command's refresh, a cycle
-                    # read) is not read again by update(), and neither are the
-                    # statistics behind it.
-                    context_skipped = _context_fresh(appliance)
-                    await appliance.update()
+                    reuse = getattr(appliance, "reuse_context", None)
+                    if (
+                        not self._first_poll_done
+                        and callable(reuse)
+                        and reuse(FIRST_POLL_CONTEXT_REUSE)
+                    ):
+                        # B7-6: the setup read this context moments ago; it stands for
+                        # the first poll's, whose statistics are still read.
+                        context_skipped = False
+                    else:
+                        # B7-2: a context read under 5 s ago (a command's refresh, a
+                        # cycle read) is not read again by update(), and neither are
+                        # the statistics behind it.
+                        context_skipped = _context_fresh(appliance)
+                        await appliance.update()
                     attrs_after_update = _get_attributes(appliance)
                     _debug_appliance_consumption("after update()", appliance, attrs_after_update)
                     if attrs_after_update:

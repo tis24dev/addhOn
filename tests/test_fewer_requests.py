@@ -9,7 +9,8 @@ Every appliance cost three GETs a minute: its context, its statistics and its
 - B7-1: statistics and maintenance at most every 10 minutes per appliance, plus one read
   after the end of a followed cycle; the first read after the setup stays;
 - B7-2: a poll that does not read the context again (read under 5 s ago) does not read
-  the statistics either.
+  the statistics either;
+- B7-6: the first poll does not read again a context the setup read under 60 s ago.
 """
 from __future__ import annotations
 
@@ -218,11 +219,12 @@ class PollRequestsTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.cloud = CountingCloud()
         self.app = _appliance(self.cloud)
-        _age_context(self.app)
+        _age_context(self.app, 120)  # the setup's read, too old to stand for a poll's
         self.client = _client([self.app])
 
     def _poll(self) -> list[str]:
         self.client._update_appliance_sync(self.app)
+        self.client._first_poll_done = True  # what the round does after the first
         return self.cloud.take()
 
     def test_the_first_poll_reads_the_statistics(self) -> None:
@@ -277,6 +279,83 @@ class PollRequestsTest(unittest.TestCase):
         client._update_appliance_sync(plain)
         client._update_appliance_sync(plain)
         self.assertEqual(["context", "statistics"] * 2, calls)
+
+
+class FirstPollReuseTest(unittest.TestCase):
+    """B7-6: the context the setup read moments ago stands for the first poll's."""
+
+    def setUp(self) -> None:
+        self.cloud = CountingCloud()
+
+    def _first_poll(self, app) -> list[str]:
+        _client([app])._update_appliance_sync(app)
+        return self.cloud.take()
+
+    def test_the_setup_read_sets_the_clock(self) -> None:
+        app = _appliance(self.cloud)
+        self.assertTrue(app.context_read_within())
+        self.assertTrue(app.context_read_within(60))
+
+    def test_a_fresh_setup_read_is_not_read_again(self) -> None:
+        app = _appliance(self.cloud)
+        self.assertEqual(["statistics", "maintenance"], self._first_poll(app))
+
+    def test_an_old_setup_read_is_read_again(self) -> None:
+        app = _appliance(self.cloud)
+        _age_context(app, 61)
+        self.assertEqual(["context", "statistics", "maintenance"], self._first_poll(app))
+
+    def test_a_setup_read_that_failed_is_read_at_the_first_poll(self) -> None:
+        cloud = self.cloud
+
+        async def fail(appliance):
+            raise RuntimeError("hOn server error (status 503)")
+
+        app = factory._native_engine_appliance_cls()(
+            cloud, {"applianceTypeName": "AC", "applianceModelId": 1, "macAddress": "aa"},
+            zone=0,
+        )
+        cloud.load_attributes, original = fail, cloud.load_attributes
+        with self.assertRaises(RuntimeError):
+            asyncio.run(app.load_attributes())
+        cloud.load_attributes = original
+        self.assertFalse(app.context_read_within(60))
+        self.assertEqual(["context", "statistics", "maintenance"], self._first_poll(app))
+
+    def test_only_the_first_poll_reuses(self) -> None:
+        app = _appliance(self.cloud)
+        client = _client([app])
+        client._first_poll_done = True
+        _age_context(app, 30)
+        client._update_appliance_sync(app)
+        self.assertEqual(["context", "statistics", "maintenance"], self.cloud.take())
+
+    def test_the_reused_read_still_syncs_and_sets_the_follow_baseline(self) -> None:
+        # What update() does around a read runs on the context held: the setup's read
+        # is followed by no settings sync, and the first poll sets the activity
+        # baseline a new cycle is compared with.
+        cloud = CountingCloud(_context("2"))
+        cloud.context["activity"] = {"activityStarted": "2026-12-01T09:00:00Z",
+                                     "attributes": {"programName": "HQD_COTTONS"}}
+        app = _appliance(cloud, kind="WM")
+        synced: list[str] = []
+        app.sync_params_to_command = synced.append
+
+        async def reuse():
+            return app.reuse_context(60)
+
+        self.assertTrue(asyncio.run(reuse()))
+        self.assertEqual(["settings"], synced)
+        self.assertEqual("2026-12-01T09:00:00Z", app._seen_activity)
+        self.assertEqual([], cloud.take())
+
+    def test_nothing_is_done_when_the_read_is_too_old(self) -> None:
+        app = _appliance(self.cloud)
+        _age_context(app, 61)
+        synced: list[str] = []
+        app.sync_params_to_command = synced.append
+        self.assertFalse(app.reuse_context(60))
+        self.assertEqual([], synced)
 
 
 if __name__ == "__main__":
