@@ -193,6 +193,16 @@ def _note_command(
         _LOGGER.debug("Cycle log failed", exc_info=True)
 
 
+def _note_sent(appliance: Any, data: dict[str, Any]) -> None:
+    """Hand an accepted body to the appliance (`HonAppliance.note_sent_command`), which
+    keeps the last start for the AC's Eco switch. Never raises."""
+    try:
+        if callable(note := getattr(appliance, "note_sent_command", None)):
+            note(data)
+    except Exception:  # noqa: BLE001 - bookkeeping only, the send already succeeded
+        _LOGGER.debug("Sent command bookkeeping failed", exc_info=True)
+
+
 def _command_timestamp() -> str:
     """Command UTC timestamp in milliseconds + "Z" (e.g. 2026-06-18T12:34:56.789Z).
 
@@ -717,6 +727,7 @@ class HonApi:
                 payload = json_data.get("payload") if isinstance(json_data, dict) else None
                 if isinstance(payload, dict) and payload.get("resultCode") == "0":
                     _note_command(appliance, data, "accepted")
+                    _note_sent(appliance, data)
                     return True
                 # The request payload (data) carries macAddress, transactionId (= MAC)
                 # and device.mobileId; the response may echo them too. Log only the

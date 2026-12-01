@@ -329,6 +329,9 @@ class HonAppliance:
         # starts it was opened to show.
         self._command_history_at: Optional[datetime] = None
         self._command_history_refresh: Optional[str] = None
+        # The last `startProgram` body the cloud accepted from this integration, shaped
+        # as a `/history` row (see `note_sent_command`); None before the first.
+        self._last_sent_start: Optional[dict[str, Any]] = None
         # {optN: {"name": mapped option name, "at": HA's UTC instant}} for the last
         # push that named a numbered option slot the catalog maps to a real name
         # (see `note_pushed_option_slot`). Read by the diagnostics dump only.
@@ -606,6 +609,31 @@ class HonAppliance:
         poll.
         """
         return self._command_history
+
+    @property
+    def last_sent_start(self) -> Optional[dict[str, Any]]:
+        """The last `startProgram` the cloud accepted from here, as a `/history` row.
+
+        `{"command": {...}}` with the body's `commandName`, `programName`, `timestamp`,
+        `parameters` and `ancillaryParameters`, or None before the first. The
+        `/history` list is read at load and for a new cycle only, so a start sent
+        since is found here (the AC's Eco switch reads its `ecoMode`, as the app reads
+        the current command's, apk2 decomp.txt @4538645).
+        """
+        return self._last_sent_start
+
+    def note_sent_command(self, data: Mapping[str, Any]) -> None:
+        """Keep `data`, a command body the cloud accepted, when it is a start."""
+        if data.get("commandName") != "startProgram":
+            return
+        command = {
+            key: data.get(key)
+            for key in ("commandName", "programName", "timestamp")
+        }
+        for group in ("parameters", "ancillaryParameters"):
+            values = data.get(group)
+            command[group] = dict(values) if isinstance(values, Mapping) else {}
+        self._last_sent_start = {"command": command}
 
     @property
     def command_history_at(self) -> Optional[datetime]:

@@ -11,6 +11,16 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **New ECO mode switch for air conditioners, as the official app does it**: on units
+  whose programmes offer Eco, a new switch restarts the running mode with Eco on or off,
+  the way the app's programme screen sends it. Turning it on also sets what the app sets
+  with it: the temperature and louvres the programme's own eco rule fixes (26 °C in
+  cooling and 20 °C in heating on the units seen so far), the programme's first fan
+  speed, and Rapid, Silent and Mute off. Turning it off restarts the mode with its own default temperature. The
+  unit does not report Eco, so the switch shows it on, as the app does, while the last
+  start sent it and the temperature, fan and louvres still match the rule: changing one
+  of them shows it off. The switch is available only while the unit is on, so it never
+  switches the unit on. The existing Eco switch (`echoStatus`) is unchanged.
 - **Download Diagnostics notes option slots the cloud pushed untranslated**: when a
   realtime update names a numbered option slot (`opt1` to `opt9`) that the appliance's
   option map gives a real name, the diagnostics file now lists the slot, that name and

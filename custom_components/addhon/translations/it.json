@@ -970,6 +970,9 @@
       "eco": {
         "name": "Eco"
       },
+      "eco_mode": {
+        "name": "Modalità ECO"
+      },
       "rapid": {
         "name": "Rapido"
       },

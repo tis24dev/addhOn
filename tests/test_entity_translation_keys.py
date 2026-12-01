@@ -276,6 +276,8 @@ def _collect_code_keys() -> dict[str, set[str]]:
         # (block 5): fixed-key classes.
         | {switch.HonHeatPumpBoostSwitch._attr_translation_key}
         | {switch.HonHeatPumpSterilizationSwitch._attr_translation_key}
+        # The air conditioner's Eco mode: a programme start, not a settings flag.
+        | {switch.HonAcEcoModeSwitch._attr_translation_key}
         # The cooker hood's power switch is a fixed-key class, not a table row: it
         # writes `onOffStatus`, which the hood's settings command does not declare,
         # and it needs one command per direction.

@@ -164,7 +164,9 @@ def forget_choices_after_followed_starts(
                 )
 
 
-async def async_send_program(hass, client, appliance, program_code: str) -> None:
+async def async_send_program(
+    hass, client, appliance, program_code: str, overrides: Mapping[str, str] | None = None
+) -> None:
     """Apply ``program_code`` to the ``startProgram`` command and send it, SWAP-AWARE.
 
     Setting the ``program``/``prCode`` parameter SWAPS the active startProgram command in
@@ -176,6 +178,11 @@ async def async_send_program(hass, client, appliance, program_code: str) -> None
     ancillaries (programFamily/zone/holidayMode/quickMode*/remoteActionable/remoteVisible)
     ride along in the swapped category's own schema and are serialized by ``command.send()``
     -- we never set them by hand.
+
+    ``overrides`` ({parameter name: value}, ancillaries included) are written on the
+    selected program's command for this send only: its parameters are put back as they
+    were afterwards, sent or not, so the next start of that program carries none of them
+    (the AC's Eco switch, `ac_eco.py`). A name the program does not declare is skipped.
     """
     if not appliance or not client:
         raise HomeAssistantError(
@@ -225,7 +232,16 @@ async def async_send_program(hass, client, appliance, program_code: str) -> None
                         program_code,
                     )
                     command = refreshed
-                await command.send()
+                selected = getattr(command, "parameters", None) if overrides else None
+                selected = selected if isinstance(selected, dict) else {}
+                selected_snapshots = snapshot_params(selected)
+                try:
+                    for name, value in (overrides or {}).items():
+                        if name in selected:
+                            selected[name].value = value
+                    await command.send()
+                finally:
+                    restore_params(selected, selected_snapshots)
             except Exception:
                 # Restore the pre-swap parameter state (shared helper copies __dict__
                 # directly, so a value-mutating param does not re-fire its rules) and
