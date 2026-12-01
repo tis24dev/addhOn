@@ -417,6 +417,9 @@ the notes were generated automatically carry a link to their diff instead of a s
   back. Re-selecting a programme now starts it at its own settings. The two ways to
   repeat a cycle are unchanged and are the ones the official app has: press start
   WITHOUT re-selecting the programme, or use a favourite, which is never rebuilt.
+- **Portuguese and Brazilian Portuguese translations are complete again**: the heat pump
+  water heater entities, the eco schedule service and their error messages showed in
+  English; they are now translated.
 
 ## [5.24.0] - 2026-09-09
 

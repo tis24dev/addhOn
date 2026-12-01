@@ -109,6 +109,28 @@
           "description": "Nível de registo a aplicar ao canal MQTT em tempo real do hOn."
         }
       }
+    },
+    "set_eco_schedule": {
+      "name": "Definir períodos eco",
+      "description": "Termoacumulador com bomba de calor: escreve os períodos eco tal como a app hOn (o esquema, depois os dias, depois os períodos; um esquema ou dias inalterados não são reenviados), um passo de cada vez, cada um confirmado pelo aparelho antes do seguinte, cerca de 15 segundos por passo. Apenas no modo Eco, com a opção experimental ativa, nas séries m7 e m8.",
+      "fields": {
+        "scheme": {
+          "name": "Esquema",
+          "description": "same: os mesmos períodos todos os dias. different: os períodos abaixo nos dias escolhidos, os outros períodos nos restantes dias."
+        },
+        "days": {
+          "name": "Dias",
+          "description": "Apenas com different: os dias consecutivos, de segunda a domingo, que usam os períodos abaixo."
+        },
+        "windows": {
+          "name": "Períodos",
+          "description": "Até 3 períodos escritos HH:MM-HH:MM, minutos 00, 15, 30 ou 45. Todos os dias com same, nos dias escolhidos com different. Vazio: nenhum período."
+        },
+        "other_windows": {
+          "name": "Outros períodos",
+          "description": "Apenas com different: até 3 períodos para os restantes dias."
+        }
+      }
     }
   },
   "device": {
@@ -266,6 +288,9 @@
       },
       "ac_total_energy": {
         "name": "Energia total do ar condicionado"
+      },
+      "ac_power": {
+        "name": "Potência do ar condicionado"
       },
       "pm25": {
         "name": "PM2.5"
@@ -489,6 +514,21 @@
           "holding": "A manter"
         }
       },
+      "target_temp": {
+        "name": "Temperatura alvo"
+      },
+      "hot_water_available": {
+        "name": "Água quente disponível"
+      },
+      "heat_pump_mode": {
+        "name": "Modo",
+        "state": {
+          "auto": "Auto",
+          "eco": "Eco",
+          "electric": "Elétrico",
+          "vacation": "Férias"
+        }
+      },
       "heat_pump_state": {
         "name": "Estado",
         "state": {
@@ -649,6 +689,18 @@
           "cheese": "Queijos",
           "fruit_and_veg": "Fruta e legumes"
         }
+      },
+      "eco_window": {
+        "name": "Período eco"
+      },
+      "compressor_energy": {
+        "name": "Energia do compressor"
+      },
+      "heater_energy": {
+        "name": "Energia da resistência elétrica"
+      },
+      "heat_produced": {
+        "name": "Calor produzido"
       }
     },
     "binary_sensor": {
@@ -669,6 +721,18 @@
       },
       "child_lock": {
         "name": "Bloqueio para crianças"
+      },
+      "compressor_heating": {
+        "name": "Aquecimento por compressor"
+      },
+      "electric_heating": {
+        "name": "Aquecimento elétrico"
+      },
+      "boost": {
+        "name": "Boost"
+      },
+      "sterilization_running": {
+        "name": "Esterilização"
       },
       "drum_clean_needed": {
         "name": "Limpeza do tambor necessária"
@@ -883,6 +947,9 @@
       "combi_mode_zone6": {
         "name": "Zona 6 em ponte"
       },
+      "vacation_active": {
+        "name": "Modo férias"
+      },
       "defrost": {
         "name": "Degelo"
       }
@@ -890,6 +957,9 @@
     "switch": {
       "boost": {
         "name": "Boost"
+      },
+      "sterilization_schedule": {
+        "name": "Esterilização programada"
       },
       "sleep": {
         "name": "Modo noturno"
@@ -1087,6 +1157,12 @@
       },
       "delay_off_time": {
         "name": "Atraso de desligamento"
+      },
+      "sterilization_interval": {
+        "name": "Intervalo de esterilização"
+      },
+      "sterilization_temperature": {
+        "name": "Temperatura de esterilização"
       }
     },
     "select": {
@@ -1333,6 +1409,9 @@
       },
       "reset_debug": {
         "name": "Repor depuração"
+      },
+      "vacation_clear": {
+        "name": "Cancelar férias"
       }
     },
     "fan": {
@@ -1341,6 +1420,30 @@
       },
       "hood": {
         "name": "Exaustor"
+      }
+    },
+    "water_heater": {
+      "heat_pump_water_heater": {
+        "name": "Termoacumulador",
+        "state": {
+          "heat_pump": "Auto",
+          "eco": "Eco",
+          "electric": "Elétrico",
+          "off": "Desligado"
+        }
+      }
+    },
+    "date": {
+      "vacation_start": {
+        "name": "Início das férias"
+      },
+      "vacation_end": {
+        "name": "Fim das férias"
+      }
+    },
+    "time": {
+      "sterilization_time": {
+        "name": "Hora da esterilização"
       }
     }
   },
@@ -1360,6 +1463,9 @@
     "hpwh_boost_at_target": {
       "message": "O boost não pode iniciar: a água já está à temperatura definida."
     },
+    "hpwh_set_temperature_operation_mode": {
+      "message": "Defina o modo com set_operation_mode e depois a temperatura."
+    },
     "hpwh_sterilization_running": {
       "message": "Indisponível enquanto o ciclo anti-legionela está em execução."
     },
@@ -1368,6 +1474,9 @@
     },
     "hpwh_unavailable": {
       "message": "O termoacumulador não aceita comandos agora: verifique os erros e o controlo remoto no painel."
+    },
+    "hpwh_vacation_active": {
+      "message": "Indisponível enquanto o modo férias está ativo."
     },
     "invalid_setpoint": {
       "message": "O valor {value} não é permitido (permitidos: {allowed})."
@@ -1407,6 +1516,39 @@
     },
     "speed_not_supported": {
       "message": "Este purificador funciona em modos discretos e não tem velocidade de ventilação. Defina um modo predefinido em vez de uma percentagem."
+    },
+    "vacation_dates_read_only": {
+      "message": "As datas das férias só podem ser alteradas com a opção experimental ativa."
+    },
+    "sterilization_time_read_only": {
+      "message": "A hora da esterilização só pode ser alterada com a opção experimental ativa."
+    },
+    "hpwh_write_not_supported": {
+      "message": "Este termoacumulador não aceita esta definição a partir do Home Assistant: a sua série ou o seu esquema de comandos não é suportado."
+    },
+    "hpwh_vacation_dates_order": {
+      "message": "As férias têm de terminar depois do dia em que começam."
+    },
+    "hpwh_sterilization_unreadable": {
+      "message": "As definições atuais de esterilização não podem ser lidas, por isso não podem ser reenviadas inalteradas: tente novamente após a próxima atualização."
+    },
+    "hpwh_eco_first": {
+      "message": "Mude primeiro o termoacumulador para Eco."
+    },
+    "hpwh_eco_days_invalid": {
+      "message": "Com períodos diferentes por dia, escolha um ou mais dias consecutivos, de segunda a domingo."
+    },
+    "hpwh_eco_different_only": {
+      "message": "Os dias e os outros períodos aplicam-se apenas ao esquema different."
+    },
+    "hpwh_eco_window_invalid": {
+      "message": "O período {window} não é válido: escreva HH:MM-HH:MM, minutos 00, 15, 30 ou 45, com o fim depois do início e sem se sobrepor a outro período."
+    },
+    "hpwh_eco_too_many_windows": {
+      "message": "No máximo 3 períodos por conjunto."
+    },
+    "hpwh_eco_step_not_applied": {
+      "message": "O termoacumulador não aplicou o passo {step} de {steps} dos períodos eco; os passos seguintes não foram enviados."
     }
   },
   "issues": {
