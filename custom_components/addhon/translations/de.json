@@ -1487,6 +1487,12 @@
     "program_not_supported": {
       "message": "Programm \"{program}\" wird von diesem Gerät nicht unterstützt."
     },
+    "remote_control_off": {
+      "message": "Die Fernsteuerung ist am Gerät ausgeschaltet: Schalte sie am Bedienfeld des Geräts ein, um ein Programm aus Home Assistant zu starten."
+    },
+    "hvac_mode_not_supported": {
+      "message": "HVAC-Modus \"{mode}\" wird von diesem Gerät nicht unterstützt."
+    },
     "setpoint_cleared_modes": {
       "message": "Das Gerät hat diese Temperatur selbst gewählt, daher wurden die aktiven Modi ausgeschaltet. Stelle die Temperatur erneut ein."
     },
@@ -1548,7 +1554,14 @@
   "issues": {
     "inventory_changed": {
       "title": "Die Geräte deines hOn-Kontos haben sich geändert",
-      "description": "Seit dem letzten Laden dieser Integration hat sich die Geräteliste deines hOn-Kontos geändert: {added} hinzugefügt, {removed} entfernt, {updated} mit neuer Firmware oder Serie.\n\nLade die Integration neu (Einstellungen > Geräte & Dienste > Haier hOn > Neu laden), um die Änderung zu übernehmen. Dieser Hinweis verschwindet nach dem Neuladen von selbst, oder wenn die Liste wieder so ist wie vorher."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Integration neu laden",
+            "description": "Seit dem letzten Laden dieser Integration hat sich die Geräteliste deines hOn-Kontos geändert: {added} hinzugefügt, {removed} entfernt, {updated} mit neuer Firmware oder Serie.\n\nSende ab, um die Integration neu zu laden und die Änderung zu übernehmen. Bis dahin werden aus dem Konto entfernte Geräte nicht mehr gelesen und als nicht verfügbar angezeigt. Dieser Hinweis verschwindet auch von selbst, wenn die Liste wieder so ist wie vorher."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "Die Programmauswahl des Kühlschranks wurde ersetzt",

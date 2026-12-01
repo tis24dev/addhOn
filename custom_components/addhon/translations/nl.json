@@ -1487,6 +1487,12 @@
     "program_not_supported": {
       "message": "Programma \"{program}\" wordt niet ondersteund door dit apparaat."
     },
+    "remote_control_off": {
+      "message": "Afstandsbediening staat uit op het apparaat: zet deze aan via het bedieningspaneel van het apparaat om een programma te starten vanuit Home Assistant."
+    },
+    "hvac_mode_not_supported": {
+      "message": "HVAC-modus \"{mode}\" wordt niet ondersteund door dit apparaat."
+    },
     "setpoint_cleared_modes": {
       "message": "Het apparaat koos deze temperatuur zelf, daarom zijn de actieve modi uitgeschakeld. Stel de temperatuur opnieuw in."
     },
@@ -1548,7 +1554,14 @@
   "issues": {
     "inventory_changed": {
       "title": "De apparaten van je hOn-account zijn gewijzigd",
-      "description": "Sinds deze integratie voor het laatst is geladen, is de apparatenlijst van je hOn-account gewijzigd: {added} toegevoegd, {removed} verwijderd, {updated} met nieuwe firmware of serie.\n\nHerlaad de integratie (Instellingen > Apparaten & diensten > Haier hOn > Herladen) om de wijziging over te nemen. Deze melding verdwijnt vanzelf na het herladen, of als de lijst weer wordt zoals hij was."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Integratie herladen",
+            "description": "Sinds deze integratie voor het laatst is geladen, is de apparatenlijst van je hOn-account gewijzigd: {added} toegevoegd, {removed} verwijderd, {updated} met nieuwe firmware of serie.\n\nVerstuur om de integratie te herladen en de wijziging over te nemen. Tot die tijd worden apparaten die uit het account zijn verwijderd niet meer gelezen en als niet beschikbaar weergegeven. Deze melding verdwijnt ook vanzelf als de lijst weer wordt zoals ze was."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "De programmakeuzelijst van de koelkast is vervangen",

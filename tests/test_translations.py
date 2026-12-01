@@ -21,7 +21,7 @@ from pathlib import Path
 
 COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "addhon"
 TRANSLATIONS = COMPONENT / "translations"
-LANGS = ("en", "it", "fr")
+LANGS = ("en", "it", "fr", "pt", "pt-BR", "de", "es", "pl", "nl")
 
 
 def _load(lang: str) -> dict:
@@ -115,11 +115,11 @@ class TranslationsContentTest(unittest.TestCase):
                 f"{lang}: reauth_confirm.description must reference the {{email}} placeholder",
             )
 
-    def test_en_it_have_identical_structure(self) -> None:
-        self.assertEqual(_dotted_keys(self.data["en"]), _dotted_keys(self.data["it"]))
-
-    def test_en_fr_have_identical_structure(self) -> None:
-        self.assertEqual(_dotted_keys(self.data["en"]), _dotted_keys(self.data["fr"]))
+    def test_every_language_has_the_english_structure(self) -> None:
+        english = _dotted_keys(self.data["en"])
+        for lang in LANGS:
+            with self.subTest(lang=lang):
+                self.assertEqual(english, _dotted_keys(self.data[lang]))
 
     def test_anti_crease_time_distinct_from_anticrease(self) -> None:
         # PR #38 (#7): a WD merges the WM+TD option catalogs, so both the anticrease
@@ -215,6 +215,12 @@ class OptionsScreenTranslationTest(unittest.TestCase):
             "en": ("incomplete evidence",),
             "it": ("indizi incompleti",),
             "fr": ("preuves incomplètes",),
+            "pt": ("evidência incompleta",),
+            "pt-BR": ("evidências incompletas",),
+            "de": ("unvollständigen Belegen",),
+            "es": ("pruebas incompletas",),
+            "pl": ("niepełnych dowodach",),
+            "nl": ("onvolledig bewijs",),
         }
         for lang in LANGS:
             text = self.data[lang]["options"]["step"]["init"]["data_description"][
@@ -229,6 +235,21 @@ class OptionsScreenTranslationTest(unittest.TestCase):
         for lang in LANGS:
             title = self.data[lang]["options"]["step"]["init"]["title"]
             self.assertNotIn("ebug", title, f"{lang}: {title}")
+
+
+# The word every language puts in the name of an experimental entity. Polish agrees
+# the adjective with the noun, so only its common stem is pinned.
+_EXPERIMENTAL_MARKER = {
+    "en": "experimental",
+    "it": "sperimentale",
+    "fr": "expérimental",
+    "pt": "experimental",
+    "pt-BR": "experimental",
+    "de": "experimentell",
+    "es": "experimental",
+    "pl": "eksperymentaln",
+    "nl": "experimenteel",
+}
 
 
 class AirPurifierTranslationTest(unittest.TestCase):
@@ -297,6 +318,12 @@ class AirPurifierTranslationTest(unittest.TestCase):
             "en": "not a certified",
             "it": "un rilevatore certificato",
             "fr": "non certifié",
+            "pt": "não é um detetor certificado",
+            "pt-BR": "não é um detector certificado",
+            "de": "kein zertifizierter",
+            "es": "no es un detector certificado",
+            "pl": "nie jest to certyfikowany",
+            "nl": "geen gecertificeerde",
         }
         for lang in LANGS:
             name = self.data[lang]["entity"]["binary_sensor"]["co_alarm"]["name"]
@@ -323,7 +350,7 @@ class AirPurifierTranslationTest(unittest.TestCase):
         TEMPERATURE and °C on an attribute that has not moved since 2022 on a model
         declaring `probe = "0"` -- and `test_tier2_sensors` pins the raw shape.
         """
-        marker = {"en": "experimental", "it": "sperimentale", "fr": "expérimental"}
+        marker = _EXPERIMENTAL_MARKER
         experimental = {
             "sensor": ("air_quality_label",),
             "binary_sensor": ("co_alarm",),
@@ -338,7 +365,7 @@ class AirPurifierTranslationTest(unittest.TestCase):
     def test_standard_air_purifier_entities_do_not_claim_to_be_experimental(
         self,
     ) -> None:
-        marker = {"en": "experimental", "it": "sperimentale", "fr": "expérimental"}
+        marker = _EXPERIMENTAL_MARKER
         standard = {
             "sensor": self.EXPECTED["sensor"] - {"air_quality_label"},
             "binary_sensor": {"eco_active", "problem"},
@@ -612,6 +639,42 @@ def _leaf_strings(node, prefix: str = "") -> dict[str, object]:
 _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
 
 
+class TranslationValuesTest(unittest.TestCase):
+    """What every complete language in LANGS writes must be usable as written.
+
+    The structure tests above compare keys only: an empty string or a placeholder
+    the code does not pass (a raw `{name}` on screen) would get past them.
+    """
+
+    def test_every_value_is_a_non_empty_string(self) -> None:
+        for lang in LANGS:
+            for path, value in _leaf_strings(_load(lang)).items():
+                self.assertIsInstance(value, str, f"{lang}: {path}")
+                self.assertTrue(value.strip(), f"{lang}: {path} is empty")
+
+    def test_placeholders_match_english(self) -> None:
+        english = _leaf_strings(_load("en"))
+        for lang in LANGS:
+            for path, value in _leaf_strings(_load(lang)).items():
+                if not isinstance(value, str) or not isinstance(english.get(path), str):
+                    continue  # reported by the structure and non-empty tests
+                self.assertEqual(
+                    sorted(set(_PLACEHOLDER.findall(english[path]))),
+                    sorted(set(_PLACEHOLDER.findall(value))),
+                    f"{lang}: {path}",
+                )
+
+    def test_the_light_dirt_level_is_not_the_lamp(self) -> None:
+        # PR #121 review (CodeRabbit): English "Light" here is a soil level, not a
+        # lamp; the inherited "Luz" said lamp. Decided on 2026-10-06.
+        for lang, word in (("pt", "Ligeiro"), ("pt-BR", "Leve")):
+            self.assertEqual(
+                _load(lang)["entity"]["select"]["dirty_level"]["state"]["little"],
+                word,
+                lang,
+            )
+
+
 class PartialTranslationTest(unittest.TestCase):
     """Languages outside LANGS are partial by design (decision F4 of 2026-10-06).
 
@@ -621,23 +684,17 @@ class PartialTranslationTest(unittest.TestCase):
     stay on LANGS. What is checked is only that what IS written is sound -- a key
     English no longer has is dead text, and a placeholder the code does not pass
     reaches the user as a raw `{name}`.
+
+    Every shipped language is complete and in LANGS today, so these checks have no
+    file to read until a partial translation is added again.
     """
 
-    # Anti-vacuity: with no file to read, every check below would pass doing nothing.
-    EXPECTED = ("pt", "pt-BR")
-
     def _partials(self) -> dict[str, dict]:
-        files = {
-            path.stem: path
-            for path in sorted(TRANSLATIONS.glob("*.json"))
-            if path.stem not in LANGS
-        }
-        for lang in self.EXPECTED:
-            self.assertIn(lang, files, f"translations/{lang}.json is missing")
         # Decoded as plain utf-8: json.loads refuses a leading BOM on its own.
         return {
-            lang: json.loads(path.read_text(encoding="utf-8"))
-            for lang, path in files.items()
+            path.stem: json.loads(path.read_text(encoding="utf-8"))
+            for path in sorted(TRANSLATIONS.glob("*.json"))
+            if path.stem not in LANGS
         }
 
     def test_each_file_is_a_json_object(self) -> None:
@@ -656,17 +713,6 @@ class PartialTranslationTest(unittest.TestCase):
             for path, value in _leaf_strings(data).items():
                 self.assertIsInstance(value, str, f"{lang}: {path}")
                 self.assertTrue(value.strip(), f"{lang}: {path} is empty")
-
-    def test_the_light_dirt_level_is_not_the_lamp(self) -> None:
-        # PR #121 review (CodeRabbit): English "Light" here is a soil level, not a
-        # lamp; the inherited "Luz" said lamp. Decided on 2026-10-06.
-        partials = self._partials()
-        for lang, word in (("pt", "Ligeiro"), ("pt-BR", "Leve")):
-            self.assertEqual(
-                partials[lang]["entity"]["select"]["dirty_level"]["state"]["little"],
-                word,
-                lang,
-            )
 
     def test_placeholders_match_english(self) -> None:
         english = _leaf_strings(_load("en"))

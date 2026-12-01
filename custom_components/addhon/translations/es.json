@@ -1487,6 +1487,12 @@
     "program_not_supported": {
       "message": "Este dispositivo no admite el programa \"{program}\"."
     },
+    "remote_control_off": {
+      "message": "El control remoto está desactivado en el aparato: actívalo desde el panel del aparato para iniciar un programa desde Home Assistant."
+    },
+    "hvac_mode_not_supported": {
+      "message": "El modo HVAC \"{mode}\" no es compatible con este dispositivo."
+    },
     "setpoint_cleared_modes": {
       "message": "El aparato estaba eligiendo esta temperatura, así que se han desactivado los modos activos. Vuelve a establecer la temperatura."
     },
@@ -1548,7 +1554,14 @@
   "issues": {
     "inventory_changed": {
       "title": "Los electrodomésticos de tu cuenta hOn han cambiado",
-      "description": "Desde la última vez que se cargó esta integración, la lista de electrodomésticos de tu cuenta hOn ha cambiado: {added} añadidos, {removed} eliminados, {updated} con un firmware o una serie nuevos.\n\nRecarga la integración (Ajustes > Dispositivos y servicios > Haier hOn > Recargar) para aplicar el cambio. Este aviso desaparece solo después de recargar, o si la lista vuelve a estar como antes."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Recargar la integración",
+            "description": "Desde la última carga de esta integración, la lista de aparatos de tu cuenta hOn ha cambiado: {added} añadidos, {removed} eliminados, {updated} con un firmware o una serie nuevos.\n\nEnvía para recargar la integración y aplicar el cambio. Hasta entonces, los aparatos eliminados de la cuenta ya no se leen y aparecen como no disponibles. Este aviso también desaparece solo si la lista vuelve a ser como antes."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "Se ha sustituido el desplegable de programas del frigorífico",

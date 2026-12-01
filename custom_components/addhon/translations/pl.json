@@ -1487,6 +1487,12 @@
     "program_not_supported": {
       "message": "To urządzenie nie obsługuje programu \"{program}\"."
     },
+    "remote_control_off": {
+      "message": "Zdalne sterowanie jest wyłączone na urządzeniu: włącz je na panelu urządzenia, aby uruchomić program z Home Assistant."
+    },
+    "hvac_mode_not_supported": {
+      "message": "Tryb HVAC \"{mode}\" nie jest obsługiwany przez to urządzenie."
+    },
     "setpoint_cleared_modes": {
       "message": "Urządzenie samo wybierało tę temperaturę, więc aktywne tryby zostały wyłączone. Ustaw temperaturę ponownie."
     },
@@ -1548,7 +1554,14 @@
   "issues": {
     "inventory_changed": {
       "title": "Urządzenia na Twoim koncie hOn się zmieniły",
-      "description": "Od ostatniego załadowania tej integracji lista urządzeń na Twoim koncie hOn się zmieniła: dodane: {added}, usunięte: {removed}, z nowym firmware lub nową serią: {updated}.\n\nPrzeładuj integrację (Ustawienia > Urządzenia oraz usługi > Haier hOn > Wczytaj ponownie), aby uwzględnić zmianę. To powiadomienie zniknie samo po przeładowaniu albo jeśli lista wróci do poprzedniego stanu."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Przeładuj integrację",
+            "description": "Od ostatniego załadowania tej integracji lista urządzeń na Twoim koncie hOn się zmieniła: dodane {added}, usunięte {removed}, z nowym oprogramowaniem lub serią {updated}.\n\nZatwierdź, aby przeładować integrację i uwzględnić zmianę. Do tego czasu urządzenia usunięte z konta nie są już odczytywane i są widoczne jako niedostępne. To powiadomienie zniknie też samo, jeśli lista wróci do poprzedniego stanu."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "Lista wyboru programów lodówki została zastąpiona",
