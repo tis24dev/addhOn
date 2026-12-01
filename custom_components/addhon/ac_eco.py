@@ -131,11 +131,15 @@ def _row_command(row: Any) -> Mapping[str, Any] | None:
 
 
 def last_start(appliance: Any) -> Mapping[str, Any] | None:
-    """The newest `startProgram` body known: `/history`'s or the last one sent from here.
+    """The newest `startProgram` body known: `/history`'s, the context's, or ours.
 
-    `/history` lists the newest first and is read at load and for a new cycle only;
-    `HonAppliance.last_sent_start` holds a start sent since. The later `timestamp`
-    wins (both are the body's own, same format); on a tie, the one sent from here.
+    `/history` lists the newest first and is read at load and for a new cycle only (an
+    air conditioner has no new-cycle read); the context's `commandHistory` slot, read
+    on every poll, holds the last command the cloud accepted, from any client, so a
+    start sent elsewhere since is found there without another request, while a
+    settings command in the slot is no start and is skipped;
+    `HonAppliance.last_sent_start` holds a start sent from here. The later `timestamp`
+    wins (all are the body's own, same format); on a tie, the one sent from here.
     """
     candidates = []
     history = getattr(appliance, "command_history", None)
@@ -144,6 +148,10 @@ def last_start(appliance: Any) -> Mapping[str, Any] | None:
         if command is not None and command.get("commandName") == STARTPROGRAM_COMMAND:
             candidates.append(command)
             break
+    context = getattr(appliance, "attributes", None)
+    slot = _row_command(context.get("commandHistory")) if isinstance(context, Mapping) else None
+    if slot is not None and slot.get("commandName") == STARTPROGRAM_COMMAND:
+        candidates.append(slot)
     sent = _row_command(getattr(appliance, "last_sent_start", None))
     if sent is not None:
         candidates.append(sent)

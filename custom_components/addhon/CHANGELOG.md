@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The ECO mode switch sees Eco turned on from the hOn app**: an Eco start sent from
+  the app or another phone after Home Assistant started was not seen until a reload, so
+  the switch stayed off. It now reads the last start the cloud reports at every
+  update, with no extra request.
 - **The error explanation follows a change of language and survives a failed request**:
   the help text of an active error was asked for once per error code, so it stayed
   missing after Home Assistant changed language, or after a request that failed. It is

@@ -167,6 +167,33 @@ class LastStartTest(unittest.TestCase):
         appliance.command_history = []
         self.assertIsNone(ac_eco.last_start(appliance))
 
+    def test_a_start_of_another_client_in_the_context_slot_is_seen(self) -> None:
+        appliance = types.SimpleNamespace(
+            command_history=[self._row("2026-12-01T09:00:00.000Z", "0")],
+            last_sent_start=self._row("2026-12-01T09:30:00.000Z", "0"),
+            attributes={"commandHistory": self._row("2026-12-01T10:00:00.000Z", "1")},
+        )
+        self.assertEqual("1", ac_eco.last_start(appliance)["ancillaryParameters"]["ecoMode"])
+        # An older slot loses to the newer start sent from here.
+        appliance.attributes["commandHistory"] = self._row("2026-12-01T09:10:00.000Z", "1")
+        self.assertEqual("0", ac_eco.last_start(appliance)["ancillaryParameters"]["ecoMode"])
+
+    def test_a_settings_command_in_the_slot_is_not_a_start(self) -> None:
+        appliance = types.SimpleNamespace(
+            command_history=[self._row("2026-12-01T09:00:00.000Z", "1")],
+            last_sent_start=None,
+            attributes={
+                "commandHistory": self._row("2026-12-01T10:00:00.000Z", "0", "settings")
+            },
+        )
+        self.assertEqual("1", ac_eco.last_start(appliance)["ancillaryParameters"]["ecoMode"])
+        for slot in (None, {}, {"command": "x"}, "garbage"):
+            with self.subTest(slot=slot):
+                appliance.attributes = {"commandHistory": slot}
+                self.assertEqual(
+                    "1", ac_eco.last_start(appliance)["ancillaryParameters"]["ecoMode"]
+                )
+
 
 class EcoSwitchEndToEndTest(unittest.IsolatedAsyncioTestCase):
     async def test_turn_on_sends_the_apps_start(self) -> None:
@@ -257,6 +284,20 @@ class EcoSwitchEndToEndTest(unittest.IsolatedAsyncioTestCase):
             "commandName": "startProgram", "programName": "PROGRAMS.AC.IOT_COOL",
             "timestamp": "2026-12-01T10:00:00.000Z",
             "ancillaryParameters": {"ecoMode": "1"}}}]
+        self.assertTrue(entity.is_on)
+
+    async def test_an_eco_start_from_another_client_reads_on_after_the_poll(self) -> None:
+        connection = _Connection(_catalog())
+        entity, appliance, _coordinator = await _switch(
+            connection, {**_ON_COOL, "tempSel": "26", "windSpeed": "1",
+                         "windDirectionHorizontal": "4", "windDirectionVertical": "3"})
+        self.assertFalse(entity.is_on)
+        # The poll's context read brings the app's start in its commandHistory slot;
+        # /history is not read again.
+        appliance._attributes["commandHistory"] = {"command": {
+            "commandName": "startProgram", "programName": "PROGRAMS.AC.IOT_COOL",
+            "timestamp": "2026-12-01T10:00:00.000Z",
+            "ancillaryParameters": {"ecoMode": "1"}}}
         self.assertTrue(entity.is_on)
 
 
