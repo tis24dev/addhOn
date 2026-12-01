@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The replacement login token is also taken from inside the appliance list**: besides
+  the top of an answer, the hOn cloud can put the replacement for the short-lived login
+  token inside one of the answer's sections, as it does in the appliance list. addhOn
+  now picks it up there too and switches to it at once.
 - **A rule written for a setting as a plain value no longer stops the commands from
   loading**: a rule in the cloud's command list whose entry for a setting is not written
   as a table made the whole list fail to load, and the appliance came up without its

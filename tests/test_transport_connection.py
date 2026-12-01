@@ -1149,13 +1149,64 @@ class CognitoTokenNewTest(unittest.TestCase):
             {"authInfo": {"cognitoTokenNew": ""}},
             {"authInfo": {"cognitoTokenNew": None}},
             {"authInfo": {"cognitoTokenNew": 123}},
-            # Only the top level, as the app reads `data.authInfo`.
-            {"modules": {"applianceList": {"authInfo": {"cognitoTokenNew": self.NEW}}}},
+            {"modules": None},
+            {"modules": ["x"]},
+            {"modules": {"applianceList": None}},
+            {"modules": {"applianceList": {"authInfo": "x"}}},
+            {"modules": {"applianceList": {"authInfo": {"cognitoTokenNew": ""}}}},
+            {"modules": {"applianceList": {"authInfo": {"cognitoTokenNew": 123}}}},
+            # The same token again, at the top or in a module, is not a replacement.
+            {"modules": {"applianceList": {"authInfo": {"cognitoTokenNew": "C"}}}},
         ):
             with self.subTest(body=body):
                 auth = self._authenticated()
                 self._run(_conn(auth, BodySession([(200, body)])))
                 self.assertEqual("C", auth.cognito_token)
+
+    def test_a_module_envelope_carries_it_too(self) -> None:
+        auth = self._authenticated()
+        body = {
+            "modules": {
+                "applianceList": {"authInfo": {"cognitoTokenNew": self.NEW}},
+            },
+        }
+        session = BodySession([(200, body), (200, {})])
+        bodies = self._run(_conn(auth, session), 2)
+        self.assertEqual(self.NEW, auth.cognito_token)
+        self.assertEqual(self.NEW, session.calls[1]["cognito-token"])
+        self.assertEqual(body, bodies[0])
+
+    def test_the_top_level_is_read_before_the_modules(self) -> None:
+        auth = self._authenticated()
+        body = {
+            "authInfo": {"cognitoTokenNew": self.NEW},
+            "modules": {"applianceList": {"authInfo": {"cognitoTokenNew": "OTHER"}}},
+        }
+        self._run(_conn(auth, BodySession([(200, body)])))
+        self.assertEqual(self.NEW, auth.cognito_token)
+
+    def test_an_unusable_top_level_falls_back_to_a_module(self) -> None:
+        auth = self._authenticated()
+        body = {
+            "authInfo": {"cognitoTokenNew": "C"},
+            "modules": {
+                "other": {"authInfo": {}},
+                "applianceList": {"authInfo": {"cognitoTokenNew": self.NEW}},
+            },
+        }
+        self._run(_conn(auth, BodySession([(200, body)])))
+        self.assertEqual(self.NEW, auth.cognito_token)
+
+    def test_a_module_value_is_never_logged(self) -> None:
+        auth = self._authenticated()
+        body = {"modules": {"applianceList": {"authInfo": {"cognitoTokenNew": self.NEW}}}}
+        conn = _conn(auth, BodySession([(200, body)]))
+        with self.assertLogs(
+            "custom_components.addhon.client.transport.connection", level="DEBUG"
+        ) as logs:
+            self._run(conn)
+        self.assertTrue(logs.output)
+        self.assertNotIn("NEW-COGNITO", "\n".join(logs.output))
 
     def test_a_403_refreshes_instead(self) -> None:
         auth = self._authenticated()
