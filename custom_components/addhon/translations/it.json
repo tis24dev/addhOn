@@ -340,6 +340,12 @@
       "softener_weight": {
         "name": "Ammorbidente erogato"
       },
+      "liquid_detergent_dose": {
+        "name": "Dose detersivo liquido"
+      },
+      "powder_detergent_dose": {
+        "name": "Dose detersivo in polvere"
+      },
       "estimated_weight": {
         "name": "Peso stimato"
       },

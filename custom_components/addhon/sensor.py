@@ -550,6 +550,29 @@ _WASH_DOSE: tuple[HonSensorEntityDescription, ...] = (
     ),
     _g_grams("detergent_weight", "haier_DetergentWeight"),
     _g_grams("softener_weight", "haier_SoftenerWeight"),
+    # The detergent dose the programme suggests, in quarters, read off the programme
+    # catalogue (`catalog_ancillary`). The app reads both from the programme's
+    # ancillaryParameters fixedValue (the options view @4311864-4311878, the detail
+    # screen @4865565-4865580) and shows each as "<value>/4" under
+    # DETERGENT_DOSE_SUGGESTIONS (@4312790-4312894), on every washing screen but the
+    # dryer's (@4311752). Off by default as secondary readings. The app has no
+    # softener dose.
+    HonSensorEntityDescription(
+        key="liquid_detergent_dose",
+        attr_key="liquidDetergentDose",
+        icon="mdi:cup-water",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
+    HonSensorEntityDescription(
+        key="powder_detergent_dose",
+        attr_key="powderDetergentDose",
+        icon="mdi:cup",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
 )
 # Drum-load estimate (kg) the machine derives before/after a cycle. gvigroux-live
 # on WM/WD; gated (not every model auto-weighs). `weight` is the cross-model

@@ -5831,7 +5831,10 @@ class EntitySourceDriftGuardTest(unittest.TestCase):
             # 650 with the oven's probe 1 target sensor and connection binary: one
             # read name each, `tempSelEmployedProbe1` and
             # `connectionStatusEmployedProbe1`, on OV.
-            650,
+            # 654 with the washing programme's two detergent doses, read off the
+            # catalogue: one read name each, `liquidDetergentDose` and
+            # `powderDetergentDose`, on WM and on WD.
+            654,
             seen,
             f"the sweep changed to {seen} names; re-measure and update this number "
             f"deliberately, naming what joined or left it",

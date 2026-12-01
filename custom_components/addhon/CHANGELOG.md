@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Washers and washer-dryers show the programme's suggested detergent dose**: two new
+  sensors, disabled by default, report the liquid and the powder detergent dose the
+  programme catalogue suggests for the programme under way, or the one selected when none
+  is under way, in quarters of a dose (the official app shows them as 2/4, for example).
+  They appear on machines whose catalogue declares them.
 - **Dishwashers show the programme's eco index, water efficiency and water saving**: three
   new sensors, disabled by default, report the ratings the programme catalogue gives the
   programme under way, or the one selected when none is under way: the eco index, the

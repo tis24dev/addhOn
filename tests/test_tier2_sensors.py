@@ -503,13 +503,16 @@ class Tier2TableTest(unittest.TestCase):
 
         # Historic types keep their CORE sensors always-created (gated=False); only
         # the optional gvigroux-harvested add-ons (air-quality / auto-dose) are gated,
-        # and the AC power reading, which only the metering firmware reports (#147).
+        # the programme's detergent doses (gated on the catalogue), and the AC power
+        # reading, which only the metering firmware reports (#147).
         expected_gated = {
             "AC": {"power", "pm10", "voc", "co", "air_quality"},
             "WM": {"current_wash_cycle", "remaining_rinses", "detergent_level",
-                   "detergent_weight", "softener_weight", "estimated_weight"},
+                   "detergent_weight", "softener_weight", "liquid_detergent_dose",
+                   "powder_detergent_dose", "estimated_weight"},
             "WD": {"current_wash_cycle", "remaining_rinses", "detergent_level",
-                   "detergent_weight", "softener_weight", "estimated_weight"},
+                   "detergent_weight", "softener_weight", "liquid_detergent_dose",
+                   "powder_detergent_dose", "estimated_weight"},
             "TD": set(),
         }
         for app_type, gated_keys in expected_gated.items():

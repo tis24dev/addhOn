@@ -340,6 +340,12 @@
       "softener_weight": {
         "name": "Softener dispensed"
       },
+      "liquid_detergent_dose": {
+        "name": "Liquid detergent dose"
+      },
+      "powder_detergent_dose": {
+        "name": "Powder detergent dose"
+      },
       "estimated_weight": {
         "name": "Estimated weight"
       },

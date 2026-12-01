@@ -340,6 +340,12 @@
       "softener_weight": {
         "name": "Adoucissant distribué"
       },
+      "liquid_detergent_dose": {
+        "name": "Dose de lessive liquide"
+      },
+      "powder_detergent_dose": {
+        "name": "Dose de lessive en poudre"
+      },
       "estimated_weight": {
         "name": "Poids estimé"
       },

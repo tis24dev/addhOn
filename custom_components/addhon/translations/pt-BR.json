@@ -315,6 +315,12 @@
       "softener_weight": {
         "name": "Amaciante dispensado"
       },
+      "liquid_detergent_dose": {
+        "name": "Dose de detergente líquido"
+      },
+      "powder_detergent_dose": {
+        "name": "Dose de detergente em pó"
+      },
       "estimated_weight": {
         "name": "Peso estimado"
       },

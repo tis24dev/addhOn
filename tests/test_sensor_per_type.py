@@ -217,7 +217,8 @@ class PerTypeTableTest(unittest.TestCase):
              "delay_time", "errors", "total_washes", "total_water", "total_energy",
              "current_energy", "current_water", "current_wash_cycle",
              "remaining_rinses", "detergent_level", "detergent_weight",
-             "softener_weight", "estimated_weight"],
+             "softener_weight", "liquid_detergent_dose", "powder_detergent_dose",
+             "estimated_weight"],
         )
 
     def test_wd_is_wm_plus_dry_level(self) -> None:
@@ -228,7 +229,8 @@ class PerTypeTableTest(unittest.TestCase):
              "loading_percentage", "delay_time", "errors", "total_washes", "total_water",
              "total_energy", "current_energy", "current_water", "current_wash_cycle",
              "remaining_rinses", "detergent_level", "detergent_weight",
-             "softener_weight", "estimated_weight"],
+             "softener_weight", "liquid_detergent_dose", "powder_detergent_dose",
+             "estimated_weight"],
         )
 
     def test_td_keys(self) -> None:
@@ -1118,6 +1120,52 @@ class DishwasherProgrammeRatingsTest(unittest.IsolatedAsyncioTestCase):
         )
         for key in self._KEYS:
             self.assertIsNone(entities[f"dw-1_{key}"].native_value)
+
+
+class WashDetergentDoseTest(unittest.IsolatedAsyncioTestCase):
+    """The programme's detergent doses on washers and washer-dryers, off the catalogue."""
+
+    def _appliance(self):
+        return _catalog_appliance(
+            {
+                "cotton": _category({"liquidDetergentDose": _fixed("2"),
+                                     "powderDetergentDose": _fixed("3")}),
+                "wool": _category({"liquidDetergentDose": _fixed("1")}),
+            },
+            active="cotton",
+        )
+
+    async def test_doses_read_the_programme_off_by_default(self) -> None:
+        from custom_components.addhon.const import PROGRAM_PENDING_STORE
+
+        for app_type in ("WM", "WD"):
+            with self.subTest(app_type=app_type):
+                uid = app_type.lower()
+                attributes = {"machMode": "2"}
+                coordinator = FakeCoordinator({})
+                setattr(coordinator, PROGRAM_PENDING_STORE, {f"{uid}-1": "wool"})
+                entities = await _build_entities(
+                    "sensor", app_type, attributes, self._appliance(), coordinator
+                )
+                liquid = entities[f"{uid}-1_liquid_detergent_dose"]
+                powder = entities[f"{uid}-1_powder_detergent_dose"]
+                self.assertEqual(liquid.native_value, 2.0)
+                self.assertEqual(powder.native_value, 3.0)
+                for entity in (liquid, powder):
+                    description = entity.entity_description
+                    self.assertFalse(description.entity_registry_enabled_default)
+                    self.assertIsNone(description.native_unit_of_measurement)
+                # At rest, the selected programme: wool declares no powder dose.
+                attributes["machMode"] = "1"
+                self.assertEqual(liquid.native_value, 1.0)
+                self.assertIsNone(powder.native_value)
+
+    async def test_doses_absent_from_the_catalogue_build_nothing(self) -> None:
+        appliance = _catalog_appliance({"cotton": _category({})}, active="cotton")
+        shadow = {"liquidDetergentDose": "2", "powderDetergentDose": "3"}
+        entities = await _build_entities("sensor", "WM", shadow, appliance)
+        self.assertNotIn("wm-1_liquid_detergent_dose", entities)
+        self.assertNotIn("wm-1_powder_detergent_dose", entities)
 
 
 if __name__ == "__main__":
