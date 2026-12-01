@@ -450,6 +450,8 @@ class CallSiteTableIsCompleteTest(unittest.TestCase):
         "read_inventory_signature": "budget.APPLIANCE_LIST",
         # Two GETs of `cellar/v1` for the diagnostics dump (issue #149).
         "probe_wine_cellar_sync": "budget.CELLAR_PROBE",
+        # One GET of `config/v1/troubleshooting` when an error code appears.
+        "troubleshooting_sync": "budget.TROUBLESHOOTING",
         "dispatch_patch_sync": "budget.COMMAND",
         "command_catalog_cache_snapshot": "budget.CLOSE",
         "command_catalog_census": "budget.CLOSE",

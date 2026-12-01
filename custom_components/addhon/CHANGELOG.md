@@ -11,6 +11,12 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The error sensor carries the app's explanation of the error**: when a washer,
+  washer-dryer or dryer reports a new error, addhOn asks the hOn cloud for the same help
+  the app shows, and puts its title and steps in the `title` and `steps` attributes of
+  the error sensor, in the language Home Assistant is set to. It is asked once per error
+  code, in the background, so the regular updates never wait for it. If the cloud has no
+  text, the sensor simply shows the code.
 - **The error sensor of washers, washer-dryers and dryers shows the code the app
   shows**: the appliance reports its faults as a set of bits, and the app turns that into
   an error code. The sensor showed the raw value instead, so a fault could read as a

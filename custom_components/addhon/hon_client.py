@@ -925,6 +925,18 @@ class HonClient:
             return None
         return self._run_on_hon_loop(probe(), budget.CELLAR_PROBE)
 
+    def troubleshooting_sync(self, params: dict[str, str]) -> dict | None:
+        """The cloud's help text for one appliance error, on the dedicated loop.
+
+        To be called in executor. None when there is no live session; otherwise the
+        response payload (see `HonApi.load_troubleshooting`). Errors propagate.
+        """
+        api = getattr(self._hon_instance, "_api", None)
+        load = getattr(api, "load_troubleshooting", None)
+        if not callable(load):
+            return None
+        return self._run_on_hon_loop(load(params), budget.TROUBLESHOOTING)
+
     def dispatch_patch_sync(self, appliance, patch: CommandPatch) -> bool:
         return self._run_on_hon_loop(
             self._command_dispatcher.dispatch(appliance, patch), budget.COMMAND

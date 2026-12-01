@@ -43,7 +43,7 @@ from .command_catalog import (
 from .connection import HonConnection
 from .parse import APPLIANCE_LIST_PATH, parse_appliance_list, probe_appliance_list
 from .tokens import token_person_account_id
-from .values import API_URL
+from .values import API_URL, CONFIG_MICROSERVICE
 from ...debug_utils import redact_identity, safe_key_names, structure_only
 from ...error_codes import APPLIANCE_LIST_EMPTY, classify
 
@@ -650,6 +650,27 @@ class HonApi:
         async with self._connection.get(url, params=params) as response:
             data = await response.json(content_type=None)
         payload = data.get("payload", {}) if isinstance(data, dict) else {}
+        return payload if isinstance(payload, dict) else {}
+
+    async def load_troubleshooting(self, params: dict[str, str]) -> dict[str, Any]:
+        """The cloud's help text for one appliance error, as the hOn app asks for it.
+
+        `configMicroservice.getTroubleShooting` (apk2 decomp.txt @3366780-3366818):
+        GET `troubleshooting` on the config microservice's versioned endpoint
+        (`microServices.endpoint()`, @502736-502771, i.e. `<API_URL>/config/v1`), with
+        the default `Content-Type` header only and `useAuth` true (@3366813): the
+        signed-in session, no api-key (the http service adds the configuration
+        api-key only when `useAuth` is false, @565303-565328). `params` are the eight
+        query parameters `appliance_errors.troubleshooting_params` builds.
+
+        Returns the response `payload` (the app reads `title` and `steps` from it,
+        @3184331-3184397), or {} when there is none. Errors propagate: the caller
+        decides that a failure means no text.
+        """
+        url = f"{API_URL}/{CONFIG_MICROSERVICE}/v1/troubleshooting"
+        async with self._connection.get(url, params=params) as response:
+            data = await response.json(content_type=None)
+        payload = data.get("payload") if isinstance(data, dict) else None
         return payload if isinstance(payload, dict) else {}
 
     async def load_aws_token(self) -> str:

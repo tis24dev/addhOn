@@ -121,7 +121,13 @@ from .air_purifier import (
     filter_remaining,
     normalize_error,
 )
-from .appliance_errors import error_codes, error_state
+from .appliance_errors import (
+    error_codes,
+    error_state,
+    is_no_error,
+    troubleshooting_params,
+    troubleshooting_text,
+)
 from .debug_utils import redact_id
 from .hpwh import (
     HPWH_DATE,
@@ -2030,20 +2036,113 @@ class HonWashPhaseSensor(HonSensor):
         return wash_phase(self._get_attr(self.entity_description.attr_key), self._hqd)
 
 
+# Coordinator store holding the troubleshooting texts, keyed by
+# (appliance id, error code, language). Shared by the entities of one entry.
+_TROUBLESHOOTING_STORE = "troubleshooting_texts"
+
+
 class HonErrorsSensor(HonSensor):
     """The washer / washer-dryer / dryer fault register, decoded as the app decodes it.
 
     The state is the code the app shows (`error_state`); the `codes` attribute holds
     every code the register carries, lowest bit first, and is empty with no fault.
+
+    For a fault, the `title` and `steps` attributes carry the cloud's text for that
+    code, as the app shows it (`config/v1/troubleshooting`, see
+    appliance_errors.troubleshooting_params). It is asked for only when the code
+    CHANGES to a fault, in a background task, and kept per (appliance, code,
+    language): the minute poll never waits for it and never repeats it. A failed or
+    empty answer only means no text, logged at DEBUG.
     """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._seen_code: str | None = None
+        self._fetching: set[tuple[str, str, str]] = set()
 
     @property
     def _raw_errors(self):
         return self._get_attr(self.entity_description.attr_key)
 
     @property
+    def _fault_code(self) -> str | None:
+        raw = self._raw_errors
+        if is_no_error(raw):
+            return None
+        return error_state(raw)
+
+    @property
+    def _language(self) -> str:
+        # The language Home Assistant is set to, as for the program labels.
+        config = getattr(self.hass, "config", None)
+        return str(getattr(config, "language", None) or "en").split("-")[0]
+
+    def _text_key(self, code: str) -> tuple[str, str, str]:
+        return (self._appliance_id, code, self._language)
+
+    @property
     def extra_state_attributes(self) -> dict[str, object]:
-        return {"codes": error_codes(self._raw_errors)}
+        attributes: dict[str, object] = {"codes": error_codes(self._raw_errors)}
+        code = self._fault_code
+        if code is not None:
+            text = self._coordinator_store(_TROUBLESHOOTING_STORE).get(self._text_key(code))
+            if isinstance(text, dict):
+                attributes.update(text)
+        return attributes
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._request_text_on_change()
+
+    def _handle_coordinator_update(self) -> None:
+        self._request_text_on_change()
+        super()._handle_coordinator_update()
+
+    def _request_text_on_change(self) -> None:
+        code = self._fault_code
+        if code == self._seen_code:
+            return
+        self._seen_code = code
+        if code is None or self.hass is None:
+            return
+        key = self._text_key(code)
+        if key in self._coordinator_store(_TROUBLESHOOTING_STORE) or key in self._fetching:
+            return
+        self._fetching.add(key)
+        self.hass.async_create_background_task(
+            self._async_fetch_text(key), name=f"addhon troubleshooting {code}"
+        )
+
+    async def _async_fetch_text(self, key: tuple[str, str, str]) -> None:
+        _appliance_id, code, language = key
+        try:
+            fetch = getattr(self._hon_client, "troubleshooting_sync", None)
+            if not callable(fetch):
+                return
+            params = troubleshooting_params(
+                self._appliance, code, language, self._attributes
+            )
+            payload = await self.hass.async_add_executor_job(fetch, params)
+        except Exception as error:  # noqa: BLE001 - no text is the only consequence
+            _LOGGER.debug(
+                "Troubleshooting text for error %s on %s not available: %s",
+                code,
+                redact_id(self._appliance_id),
+                type(error).__name__,
+            )
+            return
+        finally:
+            self._fetching.discard(key)
+        text = troubleshooting_text(payload)
+        if text is None:
+            _LOGGER.debug(
+                "Troubleshooting text for error %s on %s: empty answer",
+                code,
+                redact_id(self._appliance_id),
+            )
+            return
+        self._coordinator_store(_TROUBLESHOOTING_STORE)[key] = text
+        self.async_write_ha_state()
 
 
 class HonWashDelaySensor(HonSensor):
