@@ -385,6 +385,9 @@
       "probe_temp_2": {
         "name": "Temperatura Sonda 2"
       },
+      "probe_target_temp_1": {
+        "name": "Temperatura obiettivo Sonda 1"
+      },
       "salt_level": {
         "name": "Livello Sale",
         "state": {
@@ -733,6 +736,9 @@
       },
       "preheat": {
         "name": "Preriscaldamento"
+      },
+      "probe_connected_1": {
+        "name": "Sonda 1 collegata"
       },
       "extra_dry": {
         "name": "Asciugatura extra in uso"

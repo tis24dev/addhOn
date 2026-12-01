@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Ovens show the meat probe's target temperature and whether the probe is connected**:
+  a new sensor reports the temperature probe 1 is set to reach, and a new binary sensor
+  reports whether probe 1 is connected, as the official app reads it. Each one appears
+  only on ovens that report it.
 - **A malformed rule no longer stops an appliance's commands from loading**: a rule in the
   cloud's command list whose trigger is not written as a table made the whole list fail
   to load, and the appliance came up without its controls. That rule alone is now

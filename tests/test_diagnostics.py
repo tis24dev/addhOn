@@ -5828,7 +5828,10 @@ class EntitySourceDriftGuardTest(unittest.TestCase):
             # `dryTimeMM`, three names each, on TD.
             # 648 with the air conditioner's power sensor (#147): one read name,
             # `acInput`, on AC.
-            648,
+            # 650 with the oven's probe 1 target sensor and connection binary: one
+            # read name each, `tempSelEmployedProbe1` and
+            # `connectionStatusEmployedProbe1`, on OV.
+            650,
             seen,
             f"the sweep changed to {seen} names; re-measure and update this number "
             f"deliberately, naming what joined or left it",

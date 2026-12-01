@@ -338,6 +338,15 @@ _OVEN_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
         # progress), matching the app's `=='1'` test. HEAT fits the semantics.
         device_class=BinarySensorDeviceClass.HEAT,
     ),
+    # Whether probe 1 is connected. The app's probe connection state reads
+    # connectionStatusEmployedProbe1 from the shadow, "1" connected and "0" not
+    # (useApplianceProbeConnectionState, APP @2394134-2394310; `=== '1'` @1428002).
+    HonBinarySensorEntityDescription(
+        key="probe_connected_1",
+        icon="mdi:thermometer-probe",
+        attr_key="connectionStatusEmployedProbe1",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+    ),
 )
 
 # Dishwasher (DW): door + program-option flags (live-confirmed on real DW, gated).

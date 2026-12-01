@@ -957,5 +957,58 @@ class AcEnergyAndPowerTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(power.native_value, 395.0)
 
 
+async def _build_entities(platform: str, app_type: str, attributes: dict) -> dict:
+    """Entities of one appliance by unique_id, the account-level ones left out."""
+    from importlib import import_module
+
+    from custom_components.addhon.const import DOMAIN
+
+    module = import_module(f"custom_components.addhon.{platform}")
+    uid = f"{app_type.lower()}-1"
+    data = {uid: {"type": app_type, "name": app_type, "attributes": attributes, "settings": {}}}
+    coordinator = FakeCoordinator(data)
+    hass = FakeHass({DOMAIN: {"entry-1": {"coordinator": coordinator, "client": None}}})
+    added: list = []
+    await module.async_setup_entry(hass, FakeEntry(), added.extend)
+    return {
+        e._attr_unique_id: e for e in added if not getattr(e, "_addhon_account", False)
+    }
+
+
+class OvenProbeReadingsTest(unittest.IsolatedAsyncioTestCase):
+    """Probe 1 target and connection: built only where the oven's shadow has them."""
+
+    async def test_target_reads_the_probe_setpoint_in_celsius(self) -> None:
+        entities = await _build_entities(
+            "sensor", "OV", {"tempEmployedProbe1": "41", "tempSelEmployedProbe1": "65"}
+        )
+        target = entities["ov-1_probe_target_temp_1"]
+        self.assertEqual(target.native_value, 65.0)
+        description = target.entity_description
+        from homeassistant.const import UnitOfTemperature
+
+        self.assertEqual(description.native_unit_of_measurement, UnitOfTemperature.CELSIUS)
+        self.assertEqual(description.device_class, "temperature")
+        # A setpoint is not graphed as a measurement.
+        self.assertIsNone(description.state_class)
+
+    async def test_target_absent_from_the_shadow_builds_nothing(self) -> None:
+        entities = await _build_entities("sensor", "OV", {"tempEmployedProbe1": "41"})
+        self.assertNotIn("ov-1_probe_target_temp_1", entities)
+
+    async def test_connection_is_on_only_at_one(self) -> None:
+        attributes = {"connectionStatusEmployedProbe1": "1"}
+        entities = await _build_entities("binary_sensor", "OV", attributes)
+        probe = entities["ov-1_probe_connected_1"]
+        self.assertEqual(probe.entity_description.device_class, "connectivity")
+        self.assertIs(probe.is_on, True)
+        attributes["connectionStatusEmployedProbe1"] = "0"
+        self.assertIs(probe.is_on, False)
+
+    async def test_connection_absent_from_the_shadow_builds_nothing(self) -> None:
+        entities = await _build_entities("binary_sensor", "OV", {"preheatStatus": "0"})
+        self.assertNotIn("ov-1_probe_connected_1", entities)
+
+
 if __name__ == "__main__":
     unittest.main()

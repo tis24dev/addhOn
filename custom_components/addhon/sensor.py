@@ -1043,6 +1043,18 @@ _OVEN: tuple[HonSensorEntityDescription, ...] = (
     ),
     _g_temp("probe_temp_1", "tempEmployedProbe1"),
     _g_temp("probe_temp_2", "tempEmployedProbe2"),
+    # The temperature the probe cook is driven to. The app lists it among the oven
+    # shadow keys (OV_PARAMS_ENUM, APP @1549034) and divides the probe reading by it
+    # for the cook progress (tempEmployedProbe1 * 100 / tempSelEmployedProbe1,
+    # @2271186-2271250). A setpoint, not a measurement: no state_class.
+    HonSensorEntityDescription(
+        key="probe_target_temp_1",
+        attr_key="tempSelEmployedProbe1",
+        icon="mdi:thermometer-probe",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        gated=True,
+    ),
     _g_text("errors", "errors", icon="mdi:alert-circle-outline"),
 )
 

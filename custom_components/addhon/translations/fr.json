@@ -385,6 +385,9 @@
       "probe_temp_2": {
         "name": "Température sonde 2"
       },
+      "probe_target_temp_1": {
+        "name": "Température cible sonde 1"
+      },
       "salt_level": {
         "name": "Niveau de sel",
         "state": {
@@ -733,6 +736,9 @@
       },
       "preheat": {
         "name": "Préchauffage"
+      },
+      "probe_connected_1": {
+        "name": "Sonde 1 connectée"
       },
       "extra_dry": {
         "name": "Extra sec en cours"

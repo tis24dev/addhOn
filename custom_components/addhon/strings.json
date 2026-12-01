@@ -385,6 +385,9 @@
       "probe_temp_2": {
         "name": "Probe 2 temperature"
       },
+      "probe_target_temp_1": {
+        "name": "Probe 1 target temperature"
+      },
       "salt_level": {
         "name": "Salt level",
         "state": {
@@ -733,6 +736,9 @@
       },
       "preheat": {
         "name": "Preheating"
+      },
+      "probe_connected_1": {
+        "name": "Probe 1 connected"
       },
       "extra_dry": {
         "name": "Extra dry in use"

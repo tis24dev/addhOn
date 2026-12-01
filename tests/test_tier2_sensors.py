@@ -472,7 +472,7 @@ class Tier2TableTest(unittest.TestCase):
             _sensor_keys("OV"),
             ["state", "program_name", "temp_cavity", "remaining_time",
              "delay_time", "program_duration", "probe_temp_1", "probe_temp_2",
-             "errors"],
+             "probe_target_temp_1", "errors"],
         )
 
     def test_wine_full_keys(self) -> None:
