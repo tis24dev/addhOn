@@ -569,6 +569,18 @@ class LastSentProgramTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("PROGRAMS.WC.RED", cellar.connection.post_calls[-1]["programName"])
         self.assertEqual("red", zone2.current_option)
 
+    async def test_the_setpoint_keeps_the_preset_the_zone_shows(self) -> None:
+        # WHISKY sent from HA and shown by the select: 17, its fixed value, goes out
+        # with WHISKY, as the app's lastPrograms does, not with RED of the same code.
+        cellar, zone2 = await self._whisky_on_zone2()
+        cellar.shadow["prCodeZ2"] = "1"
+        number_zone2 = await cellar.entity(number, "target_temp_zone2")
+        await number_zone2.async_set_native_value(17.0)
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("PROGRAMS.WC.IOT_WHISKY", body["programName"])
+        self.assertEqual({"prCodeZ2": "1", "tempSelZ2": "17"}, body["parameters"])
+        self.assertEqual("iot_whisky", zone2.current_option)
+
     async def test_a_refused_send_is_not_recorded(self) -> None:
         cellar = await _cellar({"prCodeZ2": "1"})
         zone2 = await cellar.entity(select, "wine_program_zone2")

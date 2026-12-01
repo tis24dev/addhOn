@@ -108,12 +108,12 @@ from .wine_cellar import (
     WineZone,
     accepted_ranges,
     async_send_zone_program,
-    current_program,
     program_for_target,
     remember_zone_program,
     whole_degrees,
     zone_for_param,
     zone_programs,
+    zone_state,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -973,7 +973,16 @@ class HonNumber(HonBaseEntity, NumberEntity):
         the running programme, which the cellar does not apply, and the shadow would
         then show a temperature the cellar is not keeping.
         """
-        current = current_program(programs, self._get_attr(zone.code_param))
+        # The running programme as the zone's select shows it: the last one sent from
+        # HA while the shadow's code is still its own (a preset sharing its code with a
+        # standard programme stays the preset), else the shadow's (`zone_state`).
+        current = zone_state(
+            programs,
+            self._get_attr(zone.code_param),
+            self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+            self._appliance_id,
+            zone,
+        )
         program = program_for_target(programs, current, temperature)
         if program is None:
             raise HomeAssistantError(

@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A wine cellar setpoint keeps the preset the zone shows**: with a preset sent from
+  Home Assistant still running on a zone (for example Whisky, which shares its program
+  code with Red), a new temperature that the preset accepts now goes out with that
+  preset, as the hOn app does, instead of with the standard program of the same code.
 - **The read after a command always reads**: the context read that follows a command
   no longer skips itself when the appliance had been read in the 5 seconds before,
   since that read was from before the command and showed the state it changed.
