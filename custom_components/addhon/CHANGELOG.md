@@ -28,6 +28,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **Favourites saved in the hOn app keep their settings**: a favourite stores its values
   inside the saved command, and addhOn read them only beside it, so a favourite programme
   started with the programme's defaults. Both places are read now.
+- **Sessions are renewed before the cloud refuses them**: the hOn session carries two
+  tokens, and addhOn renewed it only on the longer-lived one (8 hours), while the other
+  ends after 4 hours (15 minutes with the app's new sign-in). For the last hours of
+  every session each request was first refused, then repeated after a renewal. The
+  renewal now follows whichever token ends first.
 - **One slow appliance no longer stops the whole integration from starting**: if an
   appliance could not be refreshed right after setup because of a network problem, a
   rate limit or a server error, the whole integration failed to start and Home

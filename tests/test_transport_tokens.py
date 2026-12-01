@@ -332,5 +332,34 @@ class TokenPersonAccountIdTest(unittest.TestCase):
             self.module._jwt_claims = original
 
 
+
+class RenewalDeadlineTest(unittest.TestCase):
+    """The renewal follows whichever token ends first (decision of 2026-11-27)."""
+
+    def setUp(self) -> None:
+        self.module = _load(_OUR_TOKENS, "addhon_transport_tokens")
+
+    def test_a_short_cognito_token_brings_the_renewal_forward(self) -> None:
+        cognito = _jwt({"exp": 10_900})          # ends in 900 s, as on a CIAM sign-in
+        due = self.module.renewal_due
+        self.assertFalse(due(10_000, 38_800, 300, cognito))   # 900 s left
+        self.assertFalse(due(10_839, 38_800, 300, cognito))   # 61 s left
+        self.assertTrue(due(10_840, 38_800, 300, cognito))    # 60 s left
+
+    def test_the_id_token_keeps_its_own_margin(self) -> None:
+        cognito = _jwt({"exp": 99_999})
+        self.assertFalse(self.module.renewal_due(10_000, 10_301, 300, cognito))
+        self.assertTrue(self.module.renewal_due(10_000, 10_300, 300, cognito))
+
+    def test_an_opaque_cognito_token_leaves_the_id_deadline_alone(self) -> None:
+        self.assertFalse(self.module.renewal_due(10_000, 10_301, 300, "opaque"))
+        self.assertFalse(self.module.tokens_expired(10_000, 10_001, ""))
+
+    def test_expired_when_either_token_has_ended(self) -> None:
+        cognito = _jwt({"exp": 10_000})
+        self.assertTrue(self.module.tokens_expired(10_000, 38_800, cognito))
+        self.assertFalse(self.module.tokens_expired(9_999, 38_800, cognito))
+
+
 if __name__ == "__main__":
     unittest.main()

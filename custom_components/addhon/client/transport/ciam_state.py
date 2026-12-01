@@ -14,7 +14,7 @@ from typing import Any
 
 from .auth import _OPAQUE_TTL_SECONDS, _REFRESH_SKEW_SECONDS
 from .ciam_protocol import REQUIRED_TOKENS, TOKEN_SLOTS, tokens_of
-from .tokens import token_expiry
+from .tokens import renewal_due, token_expiry, tokens_expired
 
 
 class CiamTokenState:
@@ -38,11 +38,15 @@ class CiamTokenState:
 
     @property
     def token_is_expired(self) -> bool:
-        return self._seconds_left() <= 0
+        now = datetime.now(timezone.utc).timestamp()
+        return tokens_expired(now, now + self._seconds_left(), self.cognito_token)
 
     @property
     def token_expires_soon(self) -> bool:
-        return self._seconds_left() <= _REFRESH_SKEW_SECONDS
+        now = datetime.now(timezone.utc).timestamp()
+        return renewal_due(
+            now, now + self._seconds_left(), _REFRESH_SKEW_SECONDS, self.cognito_token
+        )
 
     def _adopt(self, body: dict[str, Any], missing: Exception) -> None:
         """Take the tokens of `body`, or raise `missing` when a required one is absent."""

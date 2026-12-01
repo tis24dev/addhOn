@@ -65,7 +65,7 @@ from .oauth import (
     oauth_done_fragment,
     parse_remoting_result,
 )
-from .tokens import parse_token_fragment, token_expiry
+from .tokens import parse_token_fragment, renewal_due, token_expiry, tokens_expired
 from .values import API_URL
 
 _LOGGER = logging.getLogger(__name__)
@@ -224,13 +224,13 @@ class HonAuth:
     def token_is_expired(self) -> bool:
         now = datetime.now(timezone.utc).timestamp()
         deadline = self._opaque_deadline() if self._access_expiry is None else self._access_expiry
-        return now >= deadline
+        return tokens_expired(now, deadline, self.cognito_token)
 
     @property
     def token_expires_soon(self) -> bool:
         now = datetime.now(timezone.utc).timestamp()
         deadline = self._opaque_deadline() if self._access_expiry is None else self._access_expiry
-        return now >= deadline - _REFRESH_SKEW_SECONDS
+        return renewal_due(now, deadline, _REFRESH_SKEW_SECONDS, self.cognito_token)
 
     def _ua(self, extra: dict | None = None) -> dict:
         headers = {"user-agent": USER_AGENT}
