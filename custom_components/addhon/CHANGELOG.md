@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The air-conditioner switch named "Eco" is now "Key beep"**: it never controlled an
+  eco mode: it switches the beep the unit makes on each command (#152). The real ECO mode
+  of the hOn app is the new "ECO mode" switch. The entity ID does not change, so
+  automations keep working, but they may deserve a second look.
 - **The error sensor carries the app's explanation of the error**: when a washer,
   washer-dryer or dryer reports a new error, addhOn asks the hOn cloud for the same help
   the app shows, and puts its title and steps in the `title` and `steps` attributes of

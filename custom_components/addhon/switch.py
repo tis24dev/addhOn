@@ -135,7 +135,9 @@ class HonSettingsSwitchDescription:
 _AC_SWITCHES: tuple[HonSettingsSwitchDescription, ...] = (
     HonSettingsSwitchDescription(key="sleep", param="silentSleepStatus", icon="mdi:power-sleep"),
     HonSettingsSwitchDescription(key="mute", param="muteStatus", icon="mdi:volume-off"),
-    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:leaf"),
+    # echoStatus is the key beep (#152): named so since 2026-12-01; the key stays for
+    # the unique_id. The ECO mode of the app is HonAcEcoModeSwitch.
+    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:volume-high"),
     HonSettingsSwitchDescription(key="rapid", param="rapidMode", icon="mdi:fan-plus"),
     HonSettingsSwitchDescription(key="health", param="healthMode", icon="mdi:heart-pulse"),
     HonSettingsSwitchDescription(key="self_clean", param="selfCleaningStatus", icon="mdi:spray-bottle"),
