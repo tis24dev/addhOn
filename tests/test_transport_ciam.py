@@ -300,6 +300,34 @@ class RefreshTest(unittest.TestCase):
             _run(auth.refresh("S1"))
         self.assertIs(DECODE_ERROR, classify(caught.exception))
 
+    def test_tokens_that_are_not_strings_are_refused_and_keep_the_held_ones(self) -> None:
+        malformed = (
+            {"id_token": True, "cognito_token": "c2"},
+            {"id_token": "id2", "cognito_token": {"unexpected": 1}},
+            {"id_token": "id2", "cognito_token": ""},
+            {"id_token": 7, "cognito_token": ["c2"]},
+        )
+        for tokens in malformed:
+            with self.subTest(tokens=tokens):
+                session = _Session(refresh=[
+                    (200, {"tokens": {"id_token": "id1", "cognito_token": "c1"}}),
+                    (200, {"tokens": tokens}),
+                ])
+                auth = _auth(session)
+                _run(auth.refresh("S1"))
+                with self.assertRaises(RuntimeError) as caught:
+                    _run(auth.refresh("S1"))
+                self.assertIs(DECODE_ERROR, classify(caught.exception))
+                self.assertEqual(("id1", "c1"), (auth.id_token, auth.cognito_token))
+
+    def test_an_optional_token_that_is_not_a_string_is_left_out(self) -> None:
+        session = _Session(refresh=[(200, {"tokens": {
+            "id_token": "id2", "cognito_token": "c2", "access_token": {"x": 1},
+        }})])
+        auth = _auth(session)
+        self.assertTrue(_run(auth.refresh("S1")))
+        self.assertEqual(("id2", "c2", ""), (auth.id_token, auth.cognito_token, auth.access_token))
+
     def test_the_contract_flag(self) -> None:
         self.assertFalse(CiamAuth.allows_password_relogin)
 

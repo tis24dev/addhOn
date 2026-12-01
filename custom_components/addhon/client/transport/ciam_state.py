@@ -49,13 +49,21 @@ class CiamTokenState:
         )
 
     def _adopt(self, body: dict[str, Any], missing: Exception) -> None:
-        """Take the tokens of `body`, or raise `missing` when a required one is absent."""
-        tokens = tokens_of(body)
-        if not all(tokens.get(name) for name in REQUIRED_TOKENS):
+        """Take the tokens of `body`, or raise `missing` when a required one is absent.
+
+        A token is a non-empty string; any other value counts as absent, so a malformed
+        answer raises `missing` and leaves the tokens held untouched.
+        """
+        tokens = {
+            name: value
+            for name, value in tokens_of(body).items()
+            if isinstance(value, str) and value
+        }
+        if not all(name in tokens for name in REQUIRED_TOKENS):
             raise missing
         for name, slot in TOKEN_SLOTS.items():
-            if tokens.get(name):
-                setattr(self, slot, str(tokens[name]))
+            if name in tokens:
+                setattr(self, slot, tokens[name])
         self._taken_at = datetime.now(timezone.utc).timestamp()
         self._access_expiry = token_expiry(self.id_token)
         self._current_phase = ""

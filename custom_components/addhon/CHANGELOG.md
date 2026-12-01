@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A renewal answer with malformed tokens keeps the working session**: with the app's
+  current sign-in, a renewal answer whose tokens were not text was taken as a success
+  and its values sent as the session, so the next requests were refused. It is now an
+  unreadable answer: the tokens held are kept and the renewal is tried again later.
 - **A sign-in answer the cloud garbles is retried, not taken for a wrong password**:
   with the app's current sign-in, an answer that is not the expected data (a web page
   instead of the sign-in reply, for instance) was read as a refused password and asked
