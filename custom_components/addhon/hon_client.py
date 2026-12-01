@@ -842,6 +842,10 @@ class HonClient:
                     self.last_error_phase or "setup",
                     classify_failure_reason(err),
                 )
+                # A token renewed before the failure is the one the next attempt must
+                # start from (a rotation consumed the old one): kept as the seed,
+                # which outlives the close below (C1-1, `refresh_token_seed`).
+                self._refresh_token = self.refresh_token or self._refresh_token
                 # BEFORE _close_sync, which nulls _hon_instance and with it the only
                 # reader of the census (`last_appliance_fetch`). This is the whole
                 # reason the failure record can say "the POST never reached a body":
@@ -877,6 +881,12 @@ class HonClient:
         """The current OAuth refresh token after a successful login (for persistence)."""
         hon = self._hon_instance
         return getattr(hon, "refresh_token", "") if hon is not None else ""
+
+    @property
+    def refresh_token_seed(self) -> str:
+        """The refresh token the next session starts from: the live one, else the last
+        one a session held, which a failed setup keeps after closing (C1-1)."""
+        return self.refresh_token or self._refresh_token or ""
 
     def submit_mfa_code_sync(self, context: Any, code: str) -> None:
         """Resume a paused 2FA login with the user's OTP, on the dedicated loop.

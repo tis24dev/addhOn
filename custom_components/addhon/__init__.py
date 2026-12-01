@@ -408,7 +408,9 @@ def _setup_failure_record(client) -> dict:
 
 
 @callback
-def _persist_refresh_token(hass: HomeAssistant, entry: ConfigEntry, hon_client) -> None:
+def _persist_refresh_token(
+    hass: HomeAssistant, entry: ConfigEntry, hon_client, token: str | None = None
+) -> None:
     """Copy a rotated refresh token into entry.data, once, only on a real change.
 
     Single source of truth for the write rule, used by BOTH the initial setup and the
@@ -416,14 +418,34 @@ def _persist_refresh_token(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
     background `_async_reauth()`) still reaches `entry.data` and survives a restart -- not
     just the first login. The non-empty AND changed guard reads `entry.data` live each
     call, so it never wipes a good token and never writes on an unchanged poll (no entry
-    churn). HA-loop only (`@callback`). NEVER logs the token value."""
-    new_token = hon_client.refresh_token
+    churn). HA-loop only (`@callback`). NEVER logs the token value.
+
+    `token` overrides the live one: a failed setup passes the client's seed, since the
+    session that renewed the token is closed by then (C1-1)."""
+    new_token = hon_client.refresh_token if token is None else token
     stored = entry.data.get("refresh_token", "")
     if new_token and new_token != stored:
         _LOGGER.debug("Persisting rotated refresh token")
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, "refresh_token": new_token}
         )
+
+
+@callback
+def _persist_refresh_token_after_failure(
+    hass: HomeAssistant, entry: ConfigEntry, hon_client
+) -> None:
+    """Keep a token renewed by a setup that then failed (owner's decision of
+    2026-12-01, C1-1): saved only after a successful setup or poll before, so a renewal
+    that rotated the token was lost with the failure and the next attempt started from
+    a consumed one. Only on a real change, as `_persist_refresh_token`. Never raises:
+    the setup's own error is what must reach Home Assistant."""
+    try:
+        _persist_refresh_token(
+            hass, entry, hon_client, getattr(hon_client, "refresh_token_seed", "") or ""
+        )
+    except Exception:  # noqa: BLE001 - the setup error comes first
+        _LOGGER.debug("Setup debug: could not keep the refresh token", exc_info=True)
 
 
 def _raise_setup_error(err: Exception) -> NoReturn:
@@ -1133,6 +1155,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # ConfigEntryAuthFailed -> the reauth flow, which CAN prompt for the OTP.
         _LOGGER.error("Unable to connect to hOn: %s", err)
         await _async_close_client(hon_client)
+        _persist_refresh_token_after_failure(hass, entry, hon_client)
         _raise_setup_error(err)
 
     # Persist a rotated refresh token so the next restart keeps skipping the full login
@@ -1352,6 +1375,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 except Exception as err:
                     _LOGGER.warning("Error unloading platforms after failed setup: %s", err)
         _store_setup_failure(hass, entry, hon_client)
+        _persist_refresh_token_after_failure(hass, entry, hon_client)
         await _async_close_client(hon_client)
         raise
 

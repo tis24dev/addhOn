@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A start that fails after renewing the sign-in keeps the renewed sign-in**: the
+  renewed hOn token was saved only after a successful start or update, so a start that
+  renewed it and then failed (cloud down, appliance list unavailable) lost it, and the
+  next attempt could need a full sign-in, with a new 2FA code on accounts that use it.
+  It is now saved on a failed start too, when it changed.
 - **A command reads back only the appliance it went to**: after every command the
   integration refreshed every appliance of the account, three requests each. It now
   reads again the state of the commanded appliance alone (each zone of a multi-zone
