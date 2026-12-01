@@ -1487,6 +1487,9 @@
     "program_not_supported": {
       "message": "Program \"{program}\" is not supported by this device."
     },
+    "remote_control_off": {
+      "message": "Remote control is off on the appliance: turn it on from the appliance panel to start a program from Home Assistant."
+    },
     "setpoint_cleared_modes": {
       "message": "The appliance was choosing this temperature, so the active modes were switched off. Set the temperature again."
     },

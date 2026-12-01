@@ -1378,6 +1378,9 @@
     "program_not_supported": {
       "message": "O programa \"{program}\" não é suportado por este dispositivo."
     },
+    "remote_control_off": {
+      "message": "O controle remoto está desligado no aparelho: ative-o no painel do aparelho para iniciar um programa pelo Home Assistant."
+    },
     "setpoint_cleared_modes": {
       "message": "O aparelho estava escolhendo esta temperatura, então os modos ativos foram desligados. Defina a temperatura novamente."
     },

@@ -11,6 +11,13 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A program start is refused while remote control is off on the appliance**: on a
+  washer, washer-dryer, dryer or dishwasher whose panel reports remote control off
+  (`remoteCtrValid` at 0), the Start program button now stops with a translated message
+  instead of sending a start, as the hOn app disables its start button. Nothing is
+  sent, and the chosen program and options are kept for the next Start. An appliance
+  that does not report the flag starts as before; options, pause and stop are never
+  blocked.
 - **No first-poll tolerance for an appliance still without its commands**: when a
   rate limit stopped the first poll before an appliance whose commands the setup
   could not load, that appliance was kept without its command entities. The first

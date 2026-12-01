@@ -1487,6 +1487,9 @@
     "program_not_supported": {
       "message": "Programma \"{program}\" non supportato da questo apparecchio."
     },
+    "remote_control_off": {
+      "message": "Il controllo remoto è disattivato sull'apparecchio: attivalo dal pannello dell'apparecchio per avviare un programma da Home Assistant."
+    },
     "setpoint_cleared_modes": {
       "message": "La temperatura la stava decidendo l'apparecchio, quindi le modalit\u00e0 attive sono state spente. Imposta di nuovo la temperatura."
     },

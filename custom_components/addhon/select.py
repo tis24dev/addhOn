@@ -1713,8 +1713,8 @@ class HonHobPowerLimitSelect(HonBaseEntity, SelectEntity):
     NOT gated on `remoteCtrValid`. The reporting hob has it at 0 and its writes may
     well be refused, but this integration's policy is to let a refusal surface as
     the dispatcher's localized `command_rejected` rather than to hide a control on
-    a flag no other writable entity consults. Changing that is a decision for every
-    writable entity at once, not for this one.
+    a flag only the program Start consults (remote_control.py, user decision of
+    2026-12-01, which leaves this limit free).
     """
 
     _attr_translation_key = "power_limit"
