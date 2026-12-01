@@ -11,6 +11,14 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Statistics and cleaning counters read every 10 minutes instead of every minute**:
+  each appliance cost three requests a minute to the hOn cloud, two of them for
+  counters that move only when a cycle ends. They are now read at most every 10
+  minutes, and once more right after a washer, washer-dryer, dryer or dishwasher
+  cycle ends; the first update after the start still reads them. An update that finds
+  the appliance read seconds earlier (after a command, at a cycle's start or end) no
+  longer reads them either. The programme counter, the load percentage and the drum
+  and filter cleaning binary sensors can now be up to 10 minutes late.
 - **A program start is refused while remote control is off on the appliance**: on a
   washer, washer-dryer, dryer or dishwasher whose panel reports remote control off
   (`remoteCtrValid` at 0), the Start program button now stops with a translated message

@@ -176,6 +176,20 @@ def _get_type(appliance) -> str:
     return "UNKNOWN"
 
 
+def _context_fresh(appliance) -> bool:
+    """Whether `update()` will skip the context, read under 5 s ago (B7-2). An object
+    without the engine's clock is never fresh: it is read as before."""
+    fresh = getattr(appliance, "context_read_within", None)
+    return bool(fresh()) if callable(fresh) else False
+
+
+def _statistics_due(appliance) -> bool:
+    """Whether the statistics are due (`HonAppliance.statistics_due`, B7-1). An
+    object without the engine's turn reads them at every poll, as before."""
+    due = getattr(appliance, "statistics_due", None)
+    return bool(due()) if callable(due) else True
+
+
 def _get_attributes(appliance) -> dict:
     """Extract the attributes from the device, looking in statistics, attributes and settings."""
     attributes = {}
@@ -1183,12 +1197,21 @@ class HonClient:
             # Attempt 1: standard update()
             if hasattr(appliance, "update") and callable(appliance.update):
                 try:
+                    # B7-2: a context read under 5 s ago (a command's refresh, a cycle
+                    # read) is not read again by update(), and neither are the
+                    # statistics behind it.
+                    context_skipped = _context_fresh(appliance)
                     await appliance.update()
                     attrs_after_update = _get_attributes(appliance)
                     _debug_appliance_consumption("after update()", appliance, attrs_after_update)
                     if attrs_after_update:
                         stats_method = getattr(appliance, "load_statistics", None)
-                        if callable(stats_method):
+                        # B7-1: at most every 10 minutes, and after a cycle's end.
+                        if (
+                            callable(stats_method)
+                            and not context_skipped
+                            and _statistics_due(appliance)
+                        ):
                             try:
                                 await stats_method()
                                 attrs_after_update = _get_attributes(appliance)
@@ -1209,7 +1232,7 @@ class HonClient:
                                 )
                         _LOGGER.debug(
                             "Consumption debug: update() produced %d attributes for '%s' "
-                            "(type=%s); statistics reloaded if available; "
+                            "(type=%s); statistics reloaded when due; "
                             "load_attributes/load_commands fallback not run in this cycle.",
                             len(attrs_after_update),
                             redact_id(_get_name(appliance)),
@@ -1227,6 +1250,9 @@ class HonClient:
             loaded = False
             for method_name in ("load_attributes", "load_commands", "load_statistics"):
                 method = getattr(appliance, method_name, None)
+                if method_name == "load_statistics" and not _statistics_due(appliance):
+                    # Same turn as the primary path (B7-1).
+                    continue
                 if method and callable(method):
                     try:
                         await method()

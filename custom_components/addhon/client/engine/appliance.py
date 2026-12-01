@@ -114,6 +114,11 @@ _STATISTICS_ERROR_KEYS = ("errorMessage", "errorType")
 # appliance reset, an account moved) must not freeze the statistics until a reload. At a
 # poll a minute that is ten minutes; the alternation seen never got past one in a row.
 STALE_STATISTICS_LIMIT = 10
+# Statistics and `/maintenance-cycle` are read at most this often per appliance, plus
+# once after the end of a followed cycle (owner's decision of 2026-12-01, B7-1): every
+# minute they were two of the three requests of each poll, for counters that move at
+# the end of a cycle. The app keeps its statistics for 10 (apk2 decomp.txt @3337869).
+STATISTICS_INTERVAL = 600  # seconds
 
 
 def _statistics_error(answer: Mapping[str, Any]) -> Optional[str]:
@@ -298,6 +303,10 @@ class HonAppliance:
         self._appliance_model: dict[str, Any] = {}
         self._commands: dict[str, HonCommand] = {}
         self._statistics: dict[str, Any] = {}
+        # When the statistics were last asked for (monotonic), None before the first
+        # read, and whether the end of a cycle asked for one (`statistics_due`).
+        self._statistics_asked_at: Optional[float] = None
+        self._statistics_wanted = False
         # Which statistics endpoint answered last and why v1 did, for the dump
         # (`statistics_source`); None before the first read. A fallback is sticky.
         self._statistics_source: Optional[dict[str, Any]] = None
@@ -1424,7 +1433,23 @@ class HonAppliance:
         if self._extra:
             self._attributes = self._extra.attributes(self._attributes)
 
+    def statistics_due(self) -> bool:
+        """Whether the poll should read the statistics now (B7-1): never read yet,
+        asked for by the end of a cycle, or last asked `STATISTICS_INTERVAL` ago."""
+        if self._statistics_wanted or self._statistics_asked_at is None:
+            return True
+        return monotonic() - self._statistics_asked_at >= STATISTICS_INTERVAL
+
+    def ask_statistics(self) -> None:
+        """Have the next poll read the statistics: a followed cycle just ended, and
+        its counters move then. Only sets a flag, so any thread may call it."""
+        self._statistics_wanted = True
+
     async def load_statistics(self) -> None:
+        # Stamped when asked, not when answered: a read that fails waits for the next
+        # turn like one that answers, so the interval also bounds a failing endpoint.
+        self._statistics_asked_at = monotonic()
+        self._statistics_wanted = False
         self._statistics = await self._read_statistics()
         # The statistics half as it came, before the merge writes into it.
         statistics = dict(self._statistics) if isinstance(self._statistics, dict) else {}
@@ -1595,21 +1620,32 @@ class HonAppliance:
         self._statistics_stale_run += 1
         return self._statistics_stale_run < STALE_STATISTICS_LIMIT
 
+    def context_read_within(self, seconds: Optional[float] = None) -> bool:
+        """Whether the context was read less than `seconds` ago; by default the 5 s
+        under which `update()` does not read it again."""
+        if self._last_update is None:
+            return False
+        window = self._MINIMAL_UPDATE_INTERVAL if seconds is None else seconds
+        return self._last_update >= datetime.now() - timedelta(seconds=window)
+
     async def update(self, force: bool = False) -> Optional[bool]:
         """Read the context, unless the last read is under 5 s old and not `force`d.
 
         Returns whether the answer was applied (False: a newer read's answer already
         was, see `load_attributes`), None when nothing was read.
         """
-        now = datetime.now()
-        min_age = now - timedelta(seconds=self._MINIMAL_UPDATE_INTERVAL)
-        if not (force or not self._last_update or self._last_update < min_age):
+        if not force and self.context_read_within():
             return None
-        self._last_update = now
+        self._last_update = datetime.now()
         follow = self.appliance_type in self._FOLLOWED_TYPES
         if follow:
             self._apply_followed_list()
+        before = self.mach_mode
         applied = await self.load_attributes(reason="cycle_read" if force else "poll")
+        if applied and self.cycle_edge(before) == "end":
+            # The end of a cycle seen by this read (no push told it first): the poll
+            # reads its counters next (B7-1).
+            self.ask_statistics()
         self.sync_params_to_command("settings")
         if follow:
             self._follow_new_cycle()

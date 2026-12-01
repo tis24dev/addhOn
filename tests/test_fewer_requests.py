@@ -1,0 +1,283 @@
+# Copyright (C) 2026 tis24dev
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+"""Fewer requests to the hOn cloud (owner's decisions of 2026-12-01).
+
+Every appliance cost three GETs a minute: its context, its statistics and its
+`/maintenance-cycle`. Decisions (apk2/analysis/repo-esterni-2026-12-01-giro2/L):
+
+- B7-1: statistics and maintenance at most every 10 minutes per appliance, plus one read
+  after the end of a followed cycle; the first read after the setup stays;
+- B7-2: a poll that does not read the context again (read under 5 s ago) does not read
+  the statistics either.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_transport_mqtt import FakeAppliance, FakeHon, _packet  # noqa: E402  (stubs first)
+
+from custom_components.addhon.client import factory  # noqa: E402
+from custom_components.addhon.client.engine import appliance as appliance_mod  # noqa: E402
+from custom_components.addhon.client.transport.mqtt import NativeMqttClient  # noqa: E402
+from custom_components.addhon.hon_client import HonClient  # noqa: E402
+
+
+def _context(mach_mode="1"):
+    return {
+        "shadow": {"parameters": {
+            "machMode": {"parNewVal": mach_mode, "lastUpdate": "2026-12-01T10:00:00Z"},
+        }},
+        "activity": {},
+        "commandHistory": None,
+    }
+
+
+class CountingCloud:
+    """The cloud as the engine sees it, counting each GET by endpoint."""
+
+    def __init__(self, context=None) -> None:
+        self.context = context or _context()
+        self.calls: list[str] = []
+
+    async def load_attributes(self, appliance):
+        self.calls.append("context")
+        return json.loads(json.dumps(self.context))
+
+    async def load_statistics(self, appliance):
+        self.calls.append("statistics")
+        return {"programsCounter": "3"}
+
+    async def load_statistics_v2(self, appliance):
+        self.calls.append("statistics")
+        return {"programsCounter": "3", "resultCode": "0"}
+
+    async def load_maintenance(self, appliance):
+        self.calls.append("maintenance")
+        return {}
+
+    def take(self) -> list[str]:
+        calls, self.calls = self.calls, []
+        return calls
+
+
+class Clock:
+    """`monotonic` for the engine, moved by the test."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _appliance(cloud, kind="AC", mac="aa"):
+    app = factory._native_engine_appliance_cls()(
+        cloud,
+        {"applianceTypeName": kind, "applianceModelId": 1, "macAddress": mac},
+        zone=0,
+    )
+    asyncio.run(app.load_attributes())
+    cloud.take()
+    return app
+
+
+def _client(appliances) -> HonClient:
+    client = HonClient(email="user@example.com", password="secret")
+    client._run_on_hon_loop = lambda coro, timeout=None: asyncio.run(coro)
+    client._api = type("Session", (), {"appliances": appliances})()
+    return client
+
+
+def _age_context(app, seconds=60) -> None:
+    """As if the last context read were `seconds` old (the minute between polls)."""
+    if app._last_update is not None:
+        app._last_update -= timedelta(seconds=seconds)
+
+
+class StatisticsCadenceTest(unittest.TestCase):
+    """B7-1 on the engine: the turn of the statistics."""
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = patch.object(appliance_mod, "monotonic", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_never_read_is_due(self) -> None:
+        self.assertTrue(_appliance(CountingCloud()).statistics_due())
+
+    def test_due_again_ten_minutes_after_the_last_read(self) -> None:
+        app = _appliance(CountingCloud())
+        asyncio.run(app.load_statistics())
+        self.assertFalse(app.statistics_due())
+        self.clock.now += appliance_mod.STATISTICS_INTERVAL - 1
+        self.assertFalse(app.statistics_due())
+        self.clock.now += 1
+        self.assertTrue(app.statistics_due())
+
+    def test_a_failed_read_waits_for_its_turn_too(self) -> None:
+        cloud = CountingCloud()
+
+        async def fail(appliance):
+            raise RuntimeError("hOn server error (status 503)")
+
+        cloud.load_statistics = fail
+        app = _appliance(cloud)
+        with self.assertRaises(RuntimeError):
+            asyncio.run(app.load_statistics())
+        self.assertFalse(app.statistics_due())
+
+    def test_the_end_of_a_cycle_asks_for_a_read(self) -> None:
+        app = _appliance(CountingCloud())
+        asyncio.run(app.load_statistics())
+        app.ask_statistics()
+        self.assertTrue(app.statistics_due())
+        asyncio.run(app.load_statistics())
+        self.assertFalse(app.statistics_due())
+
+    def test_a_poll_that_sees_the_end_asks_for_the_statistics(self) -> None:
+        # No push told it (MQTT down): the context read itself sees machMode leave the
+        # cycle.
+        cloud = CountingCloud(_context("2"))
+        app = _appliance(cloud, kind="WM")
+        asyncio.run(app.load_statistics())
+        cloud.context = _context("7")
+        _age_context(app)
+        asyncio.run(app.update())
+        self.assertTrue(app.statistics_due())
+
+    def test_a_start_asks_for_nothing(self) -> None:
+        cloud = CountingCloud(_context("1"))
+        app = _appliance(cloud, kind="WM")
+        asyncio.run(app.load_statistics())
+        cloud.context = _context("2")
+        _age_context(app)
+        asyncio.run(app.update())
+        self.assertFalse(app.statistics_due())
+
+    def test_an_appliance_not_followed_asks_for_nothing(self) -> None:
+        cloud = CountingCloud(_context("2"))
+        app = _appliance(cloud, kind="OV")
+        asyncio.run(app.load_statistics())
+        cloud.context = _context("7")
+        _age_context(app)
+        asyncio.run(app.update())
+        self.assertFalse(app.statistics_due())
+
+
+class PushedEndTest(unittest.TestCase):
+    """B7-1 on the transport: a push that ends a cycle asks for the statistics."""
+
+    class _Pushed(FakeAppliance):
+        def __init__(self, edge) -> None:
+            super().__init__("haier/things/MAC/event/appliancestatus/update")
+            self.mach_mode = 2
+            self.edge = edge
+            self.asked = 0
+
+        def cycle_edge(self, before):
+            return self.edge
+
+        def ask_statistics(self):
+            self.asked += 1
+
+    def _push(self, appliance) -> None:
+        client = NativeMqttClient(FakeHon([appliance]), "MID")
+        client._stopping = True  # no read scheduled: only the ask is looked at
+        client._on_message(_packet(
+            "haier/things/MAC/event/appliancestatus/update",
+            {"parameters": [{"parName": "machMode", "parValue": "7"}]},
+        ))
+
+    def test_the_end_asks(self) -> None:
+        app = self._Pushed("end")
+        self._push(app)
+        self.assertEqual(1, app.asked)
+
+    def test_the_start_does_not(self) -> None:
+        app = self._Pushed("start")
+        self._push(app)
+        self.assertEqual(0, app.asked)
+
+
+class PollRequestsTest(unittest.TestCase):
+    """B7-1 and B7-2 on the poll: the requests one appliance costs."""
+
+    def setUp(self) -> None:
+        self.clock = Clock()
+        patcher = patch.object(appliance_mod, "monotonic", self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.cloud = CountingCloud()
+        self.app = _appliance(self.cloud)
+        _age_context(self.app)
+        self.client = _client([self.app])
+
+    def _poll(self) -> list[str]:
+        self.client._update_appliance_sync(self.app)
+        return self.cloud.take()
+
+    def test_the_first_poll_reads_the_statistics(self) -> None:
+        self.assertEqual(["context", "statistics", "maintenance"], self._poll())
+
+    def test_then_only_the_context_until_ten_minutes(self) -> None:
+        self._poll()
+        for _ in range(9):
+            self.clock.now += 60
+            _age_context(self.app)
+            self.assertEqual(["context"], self._poll())
+        self.clock.now += 60
+        _age_context(self.app)
+        self.assertEqual(["context", "statistics", "maintenance"], self._poll())
+
+    def test_the_end_of_a_cycle_reads_them_at_the_next_poll(self) -> None:
+        self._poll()
+        self.clock.now += 60
+        _age_context(self.app)
+        self.app.ask_statistics()
+        self.assertEqual(["context", "statistics", "maintenance"], self._poll())
+
+    def test_a_context_read_seconds_ago_skips_the_statistics_too(self) -> None:
+        # B7-2: update() skips the context read under 5 s ago; the statistics went
+        # with it until now, due or not.
+        self._poll()
+        self.clock.now += appliance_mod.STATISTICS_INTERVAL
+        self.app.ask_statistics()
+        self.assertEqual([], self._poll())
+        _age_context(self.app)
+        self.assertEqual(["context", "statistics", "maintenance"], self._poll())
+
+    def test_an_object_without_the_turn_reads_them_every_poll(self) -> None:
+        # A double without `statistics_due` keeps the behavior it was written for.
+        calls: list[str] = []
+
+        class Plain:
+            unique_id = "p1"
+            attributes: dict = {}
+            statistics: dict = {}
+            settings: dict = {}
+
+            async def update(self):
+                calls.append("context")
+                self.attributes = {"parameters": {"machMode": "1"}}
+
+            async def load_statistics(self):
+                calls.append("statistics")
+
+        plain = Plain()
+        client = _client([plain])
+        client._update_appliance_sync(plain)
+        client._update_appliance_sync(plain)
+        self.assertEqual(["context", "statistics"] * 2, calls)
+
+
+if __name__ == "__main__":
+    unittest.main()
