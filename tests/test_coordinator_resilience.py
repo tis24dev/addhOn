@@ -217,6 +217,35 @@ class CoordinatorResilienceTest(unittest.TestCase):
         self.assertIs(code, APPLIANCE_LOAD_FAILED)
         self.assertFalse(code.requires_reauth)
 
+    def test_first_poll_keeps_an_appliance_the_setup_read_on_a_transient_failure(self) -> None:
+        # Owner's decision of 2026-11-27: a network fault, a rate limit or a server
+        # fault on the first poll keeps the appliance with its setup data instead of
+        # failing the entry.
+        good, bad = FakeAppliance("g1"), FakeAppliance("bad")
+        bad.attributes["parameters"] = {"machMode": "1"}  # the shadow the setup read
+        c = _client([good, bad])
+
+        def _update(appliance):
+            if appliance is bad:
+                raise RuntimeError("hOn rate limited (status 429)")
+
+        c._update_appliance_sync = _update
+        data = asyncio.run(c.async_get_appliances_data())
+        self.assertEqual({"g1", "bad"}, {entry["appliance"].unique_id for entry in data.values()})
+        self.assertTrue(c._first_poll_done)
+
+    def test_first_poll_stays_strict_without_setup_data(self) -> None:
+        bad = FakeAppliance("bad")  # no shadow read at setup
+        c = _client([bad])
+
+        def _update(appliance):
+            raise RuntimeError("hOn rate limited (status 429)")
+
+        c._update_appliance_sync = _update
+        with self.assertRaises(HonCodedError):
+            asyncio.run(c.async_get_appliances_data())
+        self.assertFalse(c._first_poll_done)
+
     def test_first_poll_failure_preserves_meaningful_code(self) -> None:
         good, bad = FakeAppliance("g1"), FakeAppliance("bad")
         c = _client([good, bad])  # _first_poll_done False

@@ -28,6 +28,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **Favourites saved in the hOn app keep their settings**: a favourite stores its values
   inside the saved command, and addhOn read them only beside it, so a favourite programme
   started with the programme's defaults. Both places are read now.
+- **One slow appliance no longer stops the whole integration from starting**: if an
+  appliance could not be refreshed right after setup because of a network problem, a
+  rate limit or a server error, the whole integration failed to start and Home
+  Assistant retried it. That appliance now starts with the state read moments earlier
+  during setup, and the next update refreshes it.
 - **Fewer sign-ins with the password, and none while the cloud is rate-limiting**:
   addhOn signed in again with the password as soon as a token refresh failed, even
   when the refresh had only been turned away by a rate limit or a server error, and

@@ -29,7 +29,12 @@ from .command_dispatch import CommandDispatcher, CommandPatch
 from .debug_utils import debug_key_sample, redact_email, redact_id, redact_mac
 from .error_codes import (
     CLIENT_SHUTDOWN,
+    CONNECTION_REFUSED,
+    DNS_FAILURE,
     MFA_REQUIRED,
+    NETWORK_TIMEOUT,
+    RATE_LIMITED,
+    SERVER_ERROR,
     HonCodedError,
     HonErrorCode,
     classify,
@@ -236,6 +241,28 @@ def _is_auth_error(err: BaseException) -> bool:
         "auth",
         "credential",
     ))
+
+
+# The failures the first poll tolerates for an appliance the setup has already read
+# (owner's decision of 2026-11-27, G-robustezza.md A1): the network, a rate limit and
+# a server fault. An unreadable answer is not among them. Sign-in failures go to the reauth before this, and anything else
+# (a code bug, a schema the engine cannot read) still fails the entry so HA retries.
+_FIRST_POLL_TRANSIENT_CODES = frozenset(
+    {NETWORK_TIMEOUT, DNS_FAILURE, CONNECTION_REFUSED, RATE_LIMITED, SERVER_ERROR}
+)
+
+
+def _first_poll_tolerates(appliance: Any, err: BaseException) -> bool:
+    """Whether a first-poll failure keeps the appliance with its setup data.
+
+    The setup data is the shadow the setup read (`attributes["parameters"]`): without
+    it there is no state to show, and the entry still fails.
+    """
+    raw = getattr(appliance, "attributes", None)
+    shadow = raw.get("parameters") if isinstance(raw, dict) else None
+    if not shadow:
+        return False
+    return _is_retryable_server_error(err) or classify(err) in _FIRST_POLL_TRANSIENT_CODES
 
 
 def _is_retryable_server_error(err: BaseException) -> bool:
@@ -1371,6 +1398,20 @@ class HonClient:
                     # first snapshot would get NO entities until a reload. Re-raise so the
                     # first refresh fails -> ConfigEntryNotReady -> HA retries setup until
                     # the full inventory loads. (Also surfaces genuine setup-time bugs.)
+                    if not self._first_poll_done and _first_poll_tolerates(appliance, err):
+                        # The entry starts with what the setup read seconds ago; the next
+                        # poll refreshes it or, failing again, marks it unavailable as
+                        # any later failure does. Before, this one appliance failed the
+                        # whole entry (the kind of fault of issue #76).
+                        _LOGGER.warning(
+                            "First poll failed for '%s'; kept with the data read at setup",
+                            redact_id(_get_name(appliance)),
+                        )
+                        data[self._appliance_id(appliance)] = self._build_appliance_entry(
+                            appliance
+                        )
+                        failed_appliances.append((redact_id(_get_name(appliance)), err))
+                        continue
                     if not self._first_poll_done:
                         # Same code-preservation as the all-failed path (CR#6): a bare
                         # RuntimeError would classify to UNKNOWN. Reuse the helper (with
