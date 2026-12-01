@@ -10,6 +10,8 @@ Every appliance cost three GETs a minute: its context, its statistics and its
   after the end of a followed cycle; the first read after the setup stays;
 - B7-2: a poll that does not read the context again (read under 5 s ago) does not read
   the statistics either;
+- B7-3: after a command only the commanded appliance's context is read (its zone
+  clones too), and published as a push is; the whole refresh stays for its failures;
 - B7-6: the first poll does not read again a context the setup read under 60 s ago.
 """
 from __future__ import annotations
@@ -17,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import types
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -25,6 +28,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_transport_mqtt import FakeAppliance, FakeHon, _packet  # noqa: E402  (stubs first)
 
+from custom_components.addhon import base_entity  # noqa: E402
 from custom_components.addhon.client import factory  # noqa: E402
 from custom_components.addhon.client.engine import appliance as appliance_mod  # noqa: E402
 from custom_components.addhon.client.transport.mqtt import NativeMqttClient  # noqa: E402
@@ -79,11 +83,11 @@ class Clock:
         return self.now
 
 
-def _appliance(cloud, kind="AC", mac="aa"):
+def _appliance(cloud, kind="AC", mac="aa", zone=0):
     app = factory._native_engine_appliance_cls()(
         cloud,
         {"applianceTypeName": kind, "applianceModelId": 1, "macAddress": mac},
-        zone=0,
+        zone=zone,
     )
     asyncio.run(app.load_attributes())
     cloud.take()
@@ -356,6 +360,132 @@ class FirstPollReuseTest(unittest.TestCase):
         app.sync_params_to_command = synced.append
         self.assertFalse(app.reuse_context(60))
         self.assertEqual([], synced)
+
+
+class _Clouds:
+    """One counting cloud per appliance, so each one's requests can be told apart."""
+
+    def __init__(self) -> None:
+        self.by_id: dict[str, CountingCloud] = {}
+
+    def appliance(self, mac, zone=0):
+        cloud = CountingCloud()
+        app = _appliance(cloud, mac=mac, zone=zone)
+        _age_context(app)
+        self.by_id[app.unique_id] = cloud
+        return app
+
+    def requests(self) -> dict[str, list[str]]:
+        return {key: cloud.take() for key, cloud in self.by_id.items() if cloud.calls}
+
+
+class RefreshAfterCommandClientTest(unittest.TestCase):
+    """B7-3 on the client: what one command's refresh reads."""
+
+    def setUp(self) -> None:
+        self.clouds = _Clouds()
+
+    def _client(self, appliances) -> HonClient:
+        client = _client(appliances)
+        client._hon_instance = client._api
+        return client
+
+    def test_only_the_commanded_appliance_is_read(self) -> None:
+        one, two = self.clouds.appliance("m1"), self.clouds.appliance("m2")
+        client = self._client([one, two])
+        snapshot = client.refresh_after_command_sync(one.unique_id)
+        self.assertEqual({one.unique_id: ["context"]}, self.clouds.requests())
+        # The snapshot carries every appliance, as a push's does.
+        self.assertEqual({one.unique_id, two.unique_id}, set(snapshot))
+
+    def test_the_zone_clones_are_read_with_it(self) -> None:
+        clones = [self.clouds.appliance("wc", zone=zone) for zone in (1, 2, 0)]
+        other = self.clouds.appliance("m2")
+        client = self._client([*clones, other])
+        client.refresh_after_command_sync(clones[0].unique_id)
+        self.assertEqual(
+            {clone.unique_id: ["context"] for clone in clones}, self.clouds.requests()
+        )
+
+    def test_an_appliance_the_session_does_not_hold_reads_nothing(self) -> None:
+        client = self._client([self.clouds.appliance("m1")])
+        self.assertIsNone(client.refresh_after_command_sync("gone"))
+        self.assertEqual({}, self.clouds.requests())
+
+    def test_a_failed_read_raises(self) -> None:
+        app = self.clouds.appliance("m1")
+
+        async def fail(appliance):
+            raise RuntimeError("hOn server error (status 503)")
+
+        self.clouds.by_id[app.unique_id].load_attributes = fail
+        with self.assertRaises(RuntimeError):
+            self._client([app]).refresh_after_command_sync(app.unique_id)
+
+
+class RefreshAfterCommandEntityTest(unittest.TestCase):
+    """B7-3 on the entity: published like a push, the whole refresh as the fallback."""
+
+    class _Hass:
+        async def async_add_executor_job(self, job, *args):
+            return job(*args)
+
+    class _Coordinator:
+        def __init__(self, client, success=True) -> None:
+            self.hon_client = client
+            self.published: list = []
+            self.refreshes = 0
+            self.last_update_success = success
+            self.last_exception = None
+            self.publish_snapshot = self.published.append
+
+        async def async_refresh(self):
+            self.refreshes += 1
+
+    def _entity(self, coordinator):
+        entity = object.__new__(base_entity.HonBaseEntity)
+        entity.coordinator = coordinator
+        entity._appliance_id = "app-1"
+        entity.hass = self._Hass()
+        return entity
+
+    @staticmethod
+    def _client(answer):
+        def refresh(appliance_id):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        return types.SimpleNamespace(refresh_after_command_sync=refresh)
+
+    def test_the_read_is_published_without_a_whole_refresh(self) -> None:
+        coordinator = self._Coordinator(self._client({"app-1": {"attributes": {}}}))
+        asyncio.run(self._entity(coordinator)._async_request_command_refresh())
+        self.assertEqual([{"app-1": {"attributes": {}}}], coordinator.published)
+        self.assertEqual(0, coordinator.refreshes)
+
+    def test_a_failed_read_falls_back_to_the_whole_refresh(self) -> None:
+        coordinator = self._Coordinator(self._client(RuntimeError("503")))
+        asyncio.run(self._entity(coordinator)._async_request_command_refresh())
+        self.assertEqual([], coordinator.published)
+        self.assertEqual(1, coordinator.refreshes)
+
+    def test_the_whole_refresh_still_fails_the_command_as_before(self) -> None:
+        coordinator = self._Coordinator(self._client(RuntimeError("503")), success=False)
+        coordinator.last_exception = RuntimeError("[ADDHON-401] hOn update error")
+        with self.assertRaises(base_entity.HomeAssistantError):
+            asyncio.run(self._entity(coordinator)._async_request_command_refresh())
+
+    def test_an_unknown_appliance_falls_back(self) -> None:
+        coordinator = self._Coordinator(self._client(None))
+        asyncio.run(self._entity(coordinator)._async_request_command_refresh())
+        self.assertEqual(1, coordinator.refreshes)
+
+    def test_a_coordinator_without_the_publisher_falls_back(self) -> None:
+        coordinator = self._Coordinator(self._client({"app-1": {}}))
+        del coordinator.publish_snapshot
+        asyncio.run(self._entity(coordinator)._async_request_command_refresh())
+        self.assertEqual(1, coordinator.refreshes)
 
 
 if __name__ == "__main__":

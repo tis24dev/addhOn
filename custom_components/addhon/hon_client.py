@@ -1373,6 +1373,39 @@ class HonClient:
                 _LOGGER.debug("Realtime snapshot: skipping an appliance: %s", err)
         return data
 
+    def refresh_after_command_sync(self, appliance_id: str) -> dict[str, Any] | None:
+        """Read again the context of the appliance a command went to, and nothing else
+        (owner's decision of 2026-12-01, B7-3), then return the coordinator snapshot
+        built as a push builds it. Blocking: run it in an executor.
+
+        It used to be a whole poll: three requests for every appliance of the account.
+        The zone clones of a multi-zone appliance (same MAC, client/session.py) share
+        the device the command changed, each with its own shadow, so each is read, as
+        a push reaches each of them (transport/mqtt.py). None when the appliance is
+        not in this session; a failed read raises: the caller then falls back to the
+        whole refresh, which owns the retries, the re-authentication and the error
+        Home Assistant stores.
+        """
+        hon = self._hon_instance
+        appliances = list(getattr(hon, "appliances", None) or []) if hon is not None else []
+        target = next(
+            (item for item in appliances if self._appliance_id(item) == appliance_id), None
+        )
+        if target is None:
+            return None
+        mac = _get_mac(target)
+        group = [
+            item for item in appliances if item is target or (mac and _get_mac(item) == mac)
+        ]
+
+        async def _read(appliance: Any) -> None:
+            async with budget.budgeted(budget.CYCLE_READ):
+                await appliance.update()
+
+        for appliance in group:
+            self._run_on_hon_loop(_read(appliance), budget.COMMAND_REFRESH)
+        return self.build_realtime_snapshot()
+
     def subscribe_updates(self, notify_function: Any) -> None:
         """Register (or clear with None) the realtime notify callback.
 

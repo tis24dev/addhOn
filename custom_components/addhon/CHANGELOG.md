@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A command reads back only the appliance it went to**: after every command the
+  integration refreshed every appliance of the account, three requests each. It now
+  reads again the state of the commanded appliance alone (each zone of a multi-zone
+  appliance) and shows it at once. When that read fails, the full refresh runs as
+  before and a failure is reported on the command as before.
 - **One request less per appliance at start**: the first update after the start read
   again the state the start had read seconds before. It now uses that state when it is
   under a minute old.

@@ -1257,6 +1257,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 coordinator.last_update_success = True
                 coordinator.async_update_listeners()
 
+        # The read after a command publishes the same way (B7-3, base_entity.py).
+        coordinator.publish_snapshot = _publish_realtime
+
         def _on_realtime_push(_arg) -> None:
             # Runs on the awscrt thread; must never let an exception reach it.
             try:
