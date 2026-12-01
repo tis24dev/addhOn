@@ -373,5 +373,29 @@ class ConnectionChoiceTest(unittest.TestCase):
         self.assertIs(AUTH_REFRESH, classify(caught.exception))
 
 
+    def test_a_refusal_of_tokens_a_sibling_renewed_retries_with_them(self) -> None:
+        from custom_components.addhon.client.transport.connection import HonConnection
+        from custom_components.addhon.client.transport.values import AUTH_BACKEND_CIAM
+
+        async def stale_refusal():
+            conn = HonConnection("e", "p", session=object(), auth_backend=AUTH_BACKEND_CIAM)
+            await conn.create()
+            sent_with = conn.refresh_generation
+            conn._refresh_gen += 1  # a sibling renewed the session meanwhile
+            called = []
+
+            async def authenticate():
+                called.append(True)
+
+            conn.auth.authenticate = authenticate
+            await conn._reauth_after_rejection(sent_with)  # returns: no reauth raised
+            self.assertEqual([], called)
+            with self.assertRaises(NativeAuthError) as caught:
+                await conn._reauth_after_rejection(conn.refresh_generation)
+            self.assertIs(AUTH_REFRESH, classify(caught.exception))
+            self.assertEqual([], called)
+
+        _run(stale_refusal())
+
 if __name__ == "__main__":
     unittest.main()

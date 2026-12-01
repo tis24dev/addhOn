@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A refused request no longer asks to re-authenticate when the session was just
+  renewed**: with the app's current sign-in, a request refused with the tokens of a
+  moment before, while another request was renewing the session, asked for a
+  re-authentication. It now retries with the renewed session, and asks only when the
+  session in use is the one refused.
 - **A renewal answer with malformed tokens keeps the working session**: with the app's
   current sign-in, a renewal answer whose tokens were not text was taken as a success
   and its values sent as the session, so the next requests were refused. It is now an

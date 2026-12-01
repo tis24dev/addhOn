@@ -292,12 +292,6 @@ class HonConnection:
         # the generation since THIS request was sent; otherwise we reuse their fresh
         # tokens. authenticate() here (instead of relying on the loop-2 _check_headers)
         # keeps the whole re-login inside the lock so the burst collapses to exactly one.
-        if not self.auth.allows_password_relogin:
-            # The CIAM sign-in never answers a refusal with the password (owner's
-            # decision of 2026-11-27, as the app logs out): the reauth flow asks for it.
-            err = NativeAuthError("ciam: session rejected, sign in again")
-            err.error_code = AUTH_REFRESH_CODE
-            raise err
         async with self._refresh_lock:
             if self._refresh_gen != gen_at_send:
                 # A sibling already ran the re-auth for this generation. If it FAILED
@@ -307,7 +301,15 @@ class HonConnection:
                 # burst to one attempt is the whole point on a 2FA account.
                 if self._reauth_error is not None and self._reauth_error_gen == gen_at_send:
                     raise self._reauth_error
-                return  # a sibling already re-authenticated; reuse its fresh tokens
+                return  # a sibling already renewed or re-authenticated; reuse its tokens
+            if not self.auth.allows_password_relogin:
+                # The CIAM sign-in never answers a refusal with the password (owner's
+                # decision of 2026-11-27, as the app logs out): the reauth flow asks for
+                # it. Only for the tokens held now: a refusal of an older generation,
+                # renewed by a sibling meanwhile, returned above and retries with them.
+                err = NativeAuthError("ciam: session rejected, sign in again")
+                err.error_code = AUTH_REFRESH_CODE
+                raise err
             try:
                 # Budget INSIDE the try: the expiry is converted to a coded error here,
                 # so the `except BaseException` below caches it in _reauth_error exactly
