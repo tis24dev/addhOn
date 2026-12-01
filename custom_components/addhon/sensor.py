@@ -83,6 +83,7 @@ from .const import (
     DOMAIN,
     DW_LEVEL_MAP,
     MACHINE_MODE_MAP,
+    PROGRAM_PENDING_STORE,
     RVC_POWER_MAP,
     RVC_STATE_MAP,
     STAIN_TYPE_MAP,
@@ -146,7 +147,11 @@ from .hon_commands import (
     param_values,
 )
 from .program_labels import for_coordinator, lc_label_target
-from .program_options import cycle_option_raw
+from .program_options import (
+    catalog_declares_ancillary,
+    cycle_option_raw,
+    programme_ancillary_raw,
+)
 from .ref_programs import model_zones as _model_zones, my_zone_code_for_value, my_zone_codes
 
 _LOGGER = logging.getLogger(__name__)
@@ -212,6 +217,12 @@ class HonSensorEntityDescription(SensorEntityDescription):
     # (`program_options.cycle_option_raw`, issue #138): for a value the shadow does not
     # report during a cycle. Defaults off: no existing entity changes behaviour.
     cycle_option: bool = False
+    # When True `attr_key` is an ancillary key of the programme catalogue, not a shadow
+    # key: a `gated` entity then exists where at least one programme declares it (the
+    # catalogue replaces the shadow as the gate's source), and reads it
+    # off the programme under way, else the one selected (`programme_ancillary_raw`).
+    # Defaults off: no existing entity changes behaviour.
+    catalog_ancillary: bool = False
 
 
 # State + remaining time: identical for washer/washer-dryer/tumble dryer.
@@ -1083,6 +1094,44 @@ _DISHWASHER: tuple[HonSensorEntityDescription, ...] = (
         gated=True,
     ),
     _g_text("errors", "errors", icon="mdi:alert-circle-outline"),
+    # Programme ratings, read off the programme catalogue (`catalog_ancillary`), off
+    # by default as secondary readings.
+    # ecoIndex: the eco level, 1 to 5 in half steps. The app reads its fixedValue
+    # (getEcoIndexLevel, APP @1379367-1379404), maps the scheduled programme's to the
+    # expected energy (getExpectedEnergyConsumptionDW, @4897909-4897925) and draws
+    # five icons under DW.DETAIL_SCHEDULE.ECO_LEVEL (@4899313-4899334).
+    HonSensorEntityDescription(
+        key="eco_index",
+        attr_key="ecoIndex",
+        icon="mdi:leaf",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
+    # waterEfficiency: a 1 to 5 rating. The app reads the programme's fixedValue
+    # (@1397294-1397304, Number() @1398772-1398787) and labels it
+    # WASH.COMMONS.EFFICIENCY.MIN..MAX through ceil(value) - 1 (@2202505-2202508).
+    HonSensorEntityDescription(
+        key="water_efficiency",
+        attr_key="waterEfficiency",
+        icon="mdi:water-check",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
+    # waterSaving: the water saved against washing by hand, in percent. Declared by
+    # the catalogue (fixedValue 78 on our XS6B0S3FSB fixture); the app's statistics
+    # read it off a completed cycle instead, as parseInt(waterSaving) / 100
+    # (getWaterEfficiencyValue, APP @4217159-4217185).
+    HonSensorEntityDescription(
+        key="water_saving",
+        attr_key="waterSaving",
+        icon="mdi:water-percent",
+        native_unit_of_measurement="%",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
 )
 
 # Wine cellar (WC): ambient + per-zone temperature + per-zone humidity. Zone 1
@@ -1625,7 +1674,12 @@ async def async_setup_entry(
             # Capability-gating (Tier 2 only): skip the sensors whose attribute
             # is not exposed by the device. The historic types (gated=False) stay
             # always created, as before.
-            if (
+            if description.catalog_ancillary:
+                # Gated on the catalogue instead of the shadow: the app reads these
+                # off a programme's `ancillaryParameters`.
+                if not catalog_declares_ancillary(data.get("appliance"), description.attr_key):
+                    continue
+            elif (
                 description.gated
                 and description.attr_key not in attributes
                 and not any(k in attributes for k in description.attr_fallbacks)
@@ -1662,6 +1716,10 @@ async def async_setup_entry(
                 # A model that counts the delay to the end of the cycle needs the
                 # programme's duration and the start history (#131).
                 entity_class = HonWashDelaySensor
+            elif description.catalog_ancillary:
+                # The programme's value needs the appliance's catalogue and the
+                # selection store, which a value_fn cannot see.
+                entity_class = HonProgrammeAncillarySensor
             elif app_type == APPLIANCE_AP:
                 entity_class = HonAirPurifierSensor
             elif app_type == APPLIANCE_AC and description.key == AC_POWER_KEY:
@@ -1821,6 +1879,29 @@ class HonSensor(HonBaseEntity, SensorEntity):
         value_fn = self.entity_description.value_fn
         if value_fn is not None:
             return value_fn(raw)
+        if raw is None:
+            return None
+        try:
+            return float(raw)
+        except (ValueError, TypeError):
+            return None
+
+
+class HonProgrammeAncillarySensor(HonSensor):
+    """A value of the programme catalogue, as the app shows it for a programme.
+
+    Read off the programme under way, else the one selected in Home Assistant
+    (`program_options.programme_ancillary_raw`), never off the shadow.
+    """
+
+    @property
+    def native_value(self):
+        raw = programme_ancillary_raw(
+            self._appliance,
+            self.entity_description.attr_key,
+            self._get_attr("machMode"),
+            self._coordinator_store(PROGRAM_PENDING_STORE).get(self._appliance_id),
+        )
         if raw is None:
             return None
         try:

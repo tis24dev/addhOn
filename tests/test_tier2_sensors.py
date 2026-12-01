@@ -464,7 +464,8 @@ class Tier2TableTest(unittest.TestCase):
         self.assertEqual(
             _sensor_keys("DW"),
             ["state", "program_name", "remaining_time", "delay_time", "salt_level",
-             "rinse_aid_level", "water_hardness", "wash_temperature", "errors"],
+             "rinse_aid_level", "water_hardness", "wash_temperature", "errors",
+             "eco_index", "water_efficiency", "water_saving"],
         )
 
     def test_oven_full_keys(self) -> None:

@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Dishwashers show the programme's eco index, water efficiency and water saving**: three
+  new sensors, disabled by default, report the ratings the programme catalogue gives the
+  programme under way, or the one selected when none is under way: the eco index, the
+  water efficiency rating and the water saving against washing by hand, in percent. They
+  appear on dishwashers whose catalogue declares them.
 - **Dishwashers show whether dishes can still be added**: a new binary sensor reports
   whether dishes can still be added to the running cycle, as the official app shows it.
   It appears only on dishwashers that report it.

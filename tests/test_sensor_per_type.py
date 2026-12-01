@@ -957,7 +957,9 @@ class AcEnergyAndPowerTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(power.native_value, 395.0)
 
 
-async def _build_entities(platform: str, app_type: str, attributes: dict) -> dict:
+async def _build_entities(
+    platform: str, app_type: str, attributes: dict, appliance=None, coordinator=None
+) -> dict:
     """Entities of one appliance by unique_id, the account-level ones left out."""
     from importlib import import_module
 
@@ -966,7 +968,12 @@ async def _build_entities(platform: str, app_type: str, attributes: dict) -> dic
     module = import_module(f"custom_components.addhon.{platform}")
     uid = f"{app_type.lower()}-1"
     data = {uid: {"type": app_type, "name": app_type, "attributes": attributes, "settings": {}}}
-    coordinator = FakeCoordinator(data)
+    if appliance is not None:
+        data[uid]["appliance"] = appliance
+    if coordinator is None:
+        coordinator = FakeCoordinator(data)
+    else:
+        coordinator.data = data
     hass = FakeHass({DOMAIN: {"entry-1": {"coordinator": coordinator, "client": None}}})
     added: list = []
     await module.async_setup_entry(hass, FakeEntry(), added.extend)
@@ -1024,6 +1031,93 @@ class DishwasherAddDishTest(unittest.IsolatedAsyncioTestCase):
     async def test_add_dish_absent_from_the_shadow_builds_nothing(self) -> None:
         entities = await _build_entities("binary_sensor", "DW", {"doorStatus": "0"})
         self.assertNotIn("dw-1_add_dish", entities)
+
+
+def _category(ancillaries: dict, selected: bool = False):
+    """A startProgram programme: its raw `ancillaryParameters` group."""
+    return types.SimpleNamespace(ancillary_group=ancillaries, selected_explicitly=selected)
+
+
+def _catalog_appliance(categories: dict, active: str, selected: bool = True):
+    """An appliance whose `startProgram` is programme `active` of `categories`."""
+    command = categories[active]
+    command.selected_explicitly = selected
+    command.categories = categories
+    return types.SimpleNamespace(commands={"startProgram": command})
+
+
+def _fixed(value: str) -> dict:
+    return {"typology": "fixed", "fixedValue": value}
+
+
+class DishwasherProgrammeRatingsTest(unittest.IsolatedAsyncioTestCase):
+    """Eco index, water efficiency and saving, read off the programme catalogue."""
+
+    _KEYS = ("eco_index", "water_efficiency", "water_saving")
+
+    def _appliance(self, selected: bool = True):
+        return _catalog_appliance(
+            {
+                "eco": _category({"ecoIndex": _fixed("4.5"), "waterEfficiency": _fixed("4"),
+                                  "waterSaving": _fixed("78")}),
+                "intensive": _category({"ecoIndex": _fixed("2"), "waterEfficiency": _fixed("2"),
+                                        "waterSaving": _fixed("40")}),
+                "rinse": _category({}),
+            },
+            active="eco",
+            selected=selected,
+        )
+
+    async def test_created_from_the_catalogue_not_the_shadow(self) -> None:
+        entities = await _build_entities("sensor", "DW", {"machMode": "1"}, self._appliance())
+        for key in self._KEYS:
+            with self.subTest(key=key):
+                description = entities[f"dw-1_{key}"].entity_description
+                self.assertFalse(description.entity_registry_enabled_default)
+        self.assertEqual(
+            entities["dw-1_water_saving"].entity_description.native_unit_of_measurement, "%"
+        )
+
+    async def test_not_created_where_no_programme_declares_them(self) -> None:
+        appliance = _catalog_appliance({"rinse": _category({})}, active="rinse")
+        shadow = {"ecoIndex": "3", "waterEfficiency": "4", "waterSaving": "78"}
+        entities = await _build_entities("sensor", "DW", shadow, appliance)
+        for key in self._KEYS:
+            self.assertNotIn(f"dw-1_{key}", entities)
+
+    async def test_programme_under_way_wins_over_the_selection(self) -> None:
+        from custom_components.addhon.const import PROGRAM_PENDING_STORE
+
+        attributes = {"machMode": "2"}
+        coordinator = FakeCoordinator({})
+        setattr(coordinator, PROGRAM_PENDING_STORE, {"dw-1": "intensive"})
+        entities = await _build_entities(
+            "sensor", "DW", attributes, self._appliance(), coordinator
+        )
+        self.assertEqual(entities["dw-1_eco_index"].native_value, 4.5)
+        self.assertEqual(entities["dw-1_water_efficiency"].native_value, 4.0)
+        self.assertEqual(entities["dw-1_water_saving"].native_value, 78.0)
+        # Back at rest, the programme selected for the next start answers.
+        attributes["machMode"] = "1"
+        self.assertEqual(entities["dw-1_eco_index"].native_value, 2.0)
+        self.assertEqual(entities["dw-1_water_saving"].native_value, 40.0)
+
+    async def test_a_selected_programme_without_the_key_reads_unknown(self) -> None:
+        from custom_components.addhon.const import PROGRAM_PENDING_STORE
+
+        coordinator = FakeCoordinator({})
+        setattr(coordinator, PROGRAM_PENDING_STORE, {"dw-1": "rinse"})
+        entities = await _build_entities(
+            "sensor", "DW", {"machMode": "1"}, self._appliance(), coordinator
+        )
+        self.assertIsNone(entities["dw-1_eco_index"].native_value)
+
+    async def test_a_default_programme_nobody_chose_reads_unknown(self) -> None:
+        entities = await _build_entities(
+            "sensor", "DW", {"machMode": "1"}, self._appliance(selected=False)
+        )
+        for key in self._KEYS:
+            self.assertIsNone(entities[f"dw-1_{key}"].native_value)
 
 
 if __name__ == "__main__":

@@ -316,6 +316,15 @@
       "water_hardness": {
         "name": "Dureté de l'eau"
       },
+      "eco_index": {
+        "name": "Indice éco"
+      },
+      "water_efficiency": {
+        "name": "Efficacité en eau"
+      },
+      "water_saving": {
+        "name": "Économie d'eau"
+      },
       "current_wash_cycle": {
         "name": "Cycle actuel"
       },

@@ -338,6 +338,8 @@ def _install_entity_platform_stubs() -> None:
         state_class: object | None = None
         options: object | None = None
         entity_category: object | None = None
+        # A field of Home Assistant's EntityDescription, as on the binary stub below.
+        entity_registry_enabled_default: bool = True
 
     sensor.SensorEntityDescription = getattr(
         sensor, "SensorEntityDescription", SensorEntityDescription

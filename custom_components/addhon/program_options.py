@@ -53,6 +53,7 @@ from .const import (
     PROGRAM_PENDING_OPTIONS,
     PROGRAM_PENDING_STORE,
 )
+from .client.engine.energy_label import ancillary_values
 from .client.engine.exceptions import ApiError
 from .debug_utils import redact_id
 from .hon_commands import (
@@ -352,6 +353,74 @@ def cycle_option_raw(appliance_data: Mapping, param: str) -> str | None:
     except Exception:  # noqa: BLE001 - the state path falls back to the shadow
         return None
     return value if isinstance(value, str) else None
+
+
+# A programme is under way in these machMode values: running, paused, delayed start
+# and its running variant (MACHINE_MODE_MAP). Its catalogue values are then the ones
+# of the programme it was started with, whatever is selected for the next start.
+_PROGRAMME_UNDER_WAY_MODES = frozenset({"2", "3", "4", "5"})
+
+
+def _ancillary_node(category, key: str):
+    group = getattr(category, "ancillary_group", None)
+    return group.get(key) if isinstance(group, Mapping) else None
+
+
+def catalog_declares_ancillary(appliance, key: str) -> bool:
+    """True when at least one `startProgram` programme declares ancillary `key`.
+
+    The catalogue is the gate for a value the app reads off a programme's
+    `ancillaryParameters` rather than off the shadow. Never raises: any odd shape
+    reads as False."""
+    try:
+        command = startprogram_command(appliance)
+        categories = getattr(command, "categories", None)
+        if not isinstance(categories, Mapping):
+            return False
+        return any(
+            isinstance(_ancillary_node(category, key), Mapping)
+            for category in categories.values()
+        )
+    except Exception:  # noqa: BLE001 - a gate must never take the setup down
+        return False
+
+
+def programme_ancillary_raw(
+    appliance, key: str, mach_mode, pending_code
+) -> object | None:
+    """The catalogue value of ancillary `key` for the programme the app would show.
+
+    The app reads these off `command.ancillaryParameters` of the programme in front
+    of the user (ProgramDetailHaier @4862438-4862442, the options view @4311864-4311878,
+    the scheduled command @4897909-4897925), with `fixedValue`. Here that is:
+
+    - while a programme is under way, the one it was started with: the active
+      `startProgram` category, which the command loader points at the last start;
+      None when that category is only the schema's default, never chosen, because its
+      value would describe a programme nobody picked;
+    - otherwise the programme selected in Home Assistant (`pending_code`), and without
+      a selection the active category, under the same rule.
+
+    The value is read as ``energy_label.ancillary_values`` reads the catalogue: a fixed
+    node's `fixedValue` (its `suggestedValue` when blank), an enum or range node's
+    `defaultValue`. None when the programme does not declare the key."""
+    command = startprogram_command(appliance)
+    if command is None:
+        return None
+    category = None
+    if str(mach_mode) not in _PROGRAMME_UNDER_WAY_MODES and pending_code is not None:
+        code = str(pending_code)
+        categories = getattr(command, "categories", None)
+        if code not in ("", SYNTHETIC_CATEGORY) and isinstance(categories, Mapping):
+            category = categories.get(code)
+    if category is None:
+        if not getattr(command, "selected_explicitly", False):
+            return None
+        category = command
+    node = _ancillary_node(category, key)
+    if not isinstance(node, Mapping):
+        return None
+    return ancillary_values({key: node}).get(key)
 
 
 def option_range(param) -> tuple[float, float, float] | None:
