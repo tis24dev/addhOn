@@ -15,7 +15,9 @@ import hashlib
 import json
 import logging
 import sys
+import types
 import unittest
+from unittest import mock
 from pathlib import Path
 from typing import Any
 
@@ -396,6 +398,88 @@ class ConnectionChoiceTest(unittest.TestCase):
             self.assertEqual([], called)
 
         _run(stale_refusal())
+
+
+class ResendGateTest(unittest.TestCase):
+    """The CIAM code resend sends the password: the account's sign-in gate holds it."""
+
+    def setUp(self) -> None:
+        from custom_components.addhon.client.transport import connection
+
+        self.mod = connection
+        connection._LOGIN_GATES.clear()
+        self.addCleanup(connection._LOGIN_GATES.clear)
+        patcher = mock.patch.object(connection, "_MIN_LOGIN_GAP_S", 15.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # A clock of our own: the gap is waited out on it, not in real time.
+        self.now = 1000.0
+        self.slept: list[float] = []
+
+        async def sleep(seconds, *args, **kwargs):
+            self.slept.append(seconds)
+            self.now += seconds
+
+        class _Asyncio:  # the real module, but for its sleep
+            def __getattr__(self, name):
+                return getattr(asyncio, name)
+
+        loop_module = _Asyncio()
+        loop_module.sleep = sleep
+        clock = types.SimpleNamespace(monotonic=lambda: self.now)
+        for name, value in (("time", clock), ("asyncio", loop_module)):
+            patcher = mock.patch.object(connection, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _resend(self, session: _Session):
+        from custom_components.addhon.client.transport.values import AUTH_BACKEND_CIAM
+
+        context = CiamMfaContext(session_id="S1", code_verifier="V")
+
+        async def run():
+            conn = self.mod.HonConnection(
+                "user@example.com", _PASSWORD, session=session, auth_backend=AUTH_BACKEND_CIAM
+            )
+            await conn.create()
+            await conn.resend_mfa_code(context)
+
+        _run(run())
+        return context
+
+    def test_a_hold_after_a_rate_limit_refuses_the_resend(self) -> None:
+        gate = self.mod._login_gate("user@example.com")
+        gate.held_until = self.now + 60
+        session = _Session(authorize=[(200, {"session_id": "S2", "mfa_required": True})])
+        with self.assertRaises(RuntimeError) as caught:
+            self._resend(session)
+        self.assertIs(RATE_LIMITED, classify(caught.exception))
+        self.assertEqual([], session.calls)
+        self.assertEqual([], self.slept)
+
+    def test_a_rate_limited_resend_lengthens_the_hold(self) -> None:
+        gate = self.mod._login_gate("user@example.com")
+        gate.wait = 60.0
+        with self.assertRaises(RuntimeError) as caught:
+            self._resend(_Session(authorize=[(429, {})]))
+        self.assertIs(RATE_LIMITED, classify(caught.exception))
+        self.assertEqual(120.0, gate.wait)
+        self.assertGreater(gate.held_until, self.now + 100)
+
+    def test_a_resend_right_after_the_sign_in_waits_out_the_gap(self) -> None:
+        gate = self.mod._login_gate("user@example.com")
+        gate.last_start = self.now  # the sign-in that asked for a code
+        session = _Session(authorize=[(200, {"session_id": "S2", "mfa_required": True})])
+        context = self._resend(session)
+        self.assertEqual([15.0], self.slept)
+        self.assertEqual("S2", context.session_id)
+        self.assertEqual(["authorize"], [step for _, step, _ in session.calls])
+
+    def test_a_resend_counts_as_a_sign_in_for_the_next_one(self) -> None:
+        self._resend(_Session(authorize=[(200, {"session_id": "S2", "mfa_required": True})]))
+        self.assertEqual([], self.slept)
+        gate = self.mod._login_gate("user@example.com")
+        self.assertEqual(self.now, gate.last_start)
 
 if __name__ == "__main__":
     unittest.main()

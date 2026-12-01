@@ -40,6 +40,7 @@ exception: `ciam_http` re-raises an error that holds the request without it.
 """
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import aiohttp
@@ -120,10 +121,18 @@ class CiamAuth(CiamTokenState):
         await exchange(self, "otp", {"otp": code, "session_id": context.session_id})
         await self._take_tokens(context)
 
-    async def resend_mfa_code(self, context: CiamMfaContext) -> None:
-        """A new code is a new sign-in, as in the app: the context moves to its session."""
+    async def resend_mfa_code(
+        self,
+        context: CiamMfaContext,
+        gate: Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]] | None = None,
+    ) -> None:
+        """A new code is a new sign-in, as in the app: the context moves to its session.
+
+        It sends the password, so `gate`, the connection's per-account sign-in gate,
+        runs it when given: a rate limit holds it back and lengthens the hold.
+        """
         try:
-            fresh = await self._authorize()
+            fresh = await (gate(self._authorize) if gate is not None else self._authorize())
         except MFAChallengeRequired as challenge:
             fresh = challenge.context
         context.session_id, context.code_verifier = fresh.session_id, fresh.code_verifier

@@ -16,9 +16,10 @@ import json
 import logging
 import math
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import aiohttp
@@ -226,8 +227,24 @@ class HonConnection:
         Held back, it raises a transient rate-limit error at once (the caller retries on
         its own schedule) instead of waiting inside a request's budget.
         """
+        await self._through_login_gate(self.auth.authenticate)
+
+    async def _through_login_gate(
+        self, send: Callable[[], Awaitable[Any]], *, wait_for_gap: bool = False
+    ) -> Any:
+        """Run `send`, a request carrying the password, through the account's gate.
+
+        `wait_for_gap` waits out the rest of the minimum gap instead of refusing: the
+        CIAM code resend, which the 2FA step sends right after the sign-in that asked
+        for the code. A hold after a rate limit refuses it all the same.
+        """
         gate = _login_gate(self._email)
         now = time.monotonic()
+        if wait_for_gap and now >= gate.held_until:
+            gap_left = gate.last_start + _MIN_LOGIN_GAP_S - now
+            if gap_left > 0:
+                await asyncio.sleep(gap_left)
+                now = time.monotonic()
         allowed_at = max(gate.last_start + _MIN_LOGIN_GAP_S, gate.held_until)
         if now < allowed_at:
             err = RuntimeError(
@@ -237,7 +254,7 @@ class HonConnection:
             raise err
         gate.last_start = now
         try:
-            await self.auth.authenticate()
+            result = await send()
         except Exception as err:
             if classify(err) is RATE_LIMITED:
                 gate.wait = min(
@@ -247,6 +264,7 @@ class HonConnection:
             raise
         gate.wait = 0.0
         gate.held_until = 0.0
+        return result
 
     async def refresh_after_rejection(self, gen_at_send: int) -> None:
         # Recovery refresh after the server rejected the tokens of generation
@@ -496,7 +514,14 @@ class HonConnection:
         # mute ADDHON-460. The config flow calls this on EVERY entry into the 2FA step,
         # not only on a resend, so the leak was on the normal 2FA path.
         with phase("auth/mfa_send", self._phase_tracker):
-            await self.auth.resend_mfa_code(context)
+            if isinstance(self.auth, CiamAuth):
+                # A CIAM resend is a new authorize with the password: the account's
+                # sign-in gate holds it back as it holds back every sign-in.
+                await self.auth.resend_mfa_code(
+                    context, gate=partial(self._through_login_gate, wait_for_gap=True)
+                )
+            else:
+                await self.auth.resend_mfa_code(context)
 
     async def close(self) -> None:
         if self._owns_session and self._session is not None:

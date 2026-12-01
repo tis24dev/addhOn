@@ -11,6 +11,12 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Asking for a new two-step code respects the sign-in pause**: with the app's current
+  sign-in, a new code is a new sign-in with the password, yet it went out even while the
+  cloud was rate-limiting the account. It now waits like every other sign-in: refused
+  while the account is held back, it lengthens the pause if the cloud refuses it again,
+  and a request right after the first sign-in waits the few seconds left between two
+  sign-ins.
 - **A refused request no longer asks to re-authenticate when the session was just
   renewed**: with the app's current sign-in, a request refused with the tokens of a
   moment before, while another request was renewing the session, asked for a
