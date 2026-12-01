@@ -54,6 +54,7 @@ from .program_options import (
     is_half_load_with_diverter,
 )
 from .ref_programs import download_codes
+from .remote_control import raise_if_start_blocked, start_blocked
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -210,6 +211,18 @@ class HonProgramCommandButton(HonBaseEntity, ButtonEntity):
                 translation_domain=DOMAIN,
                 translation_key="appliance_or_client_unavailable",
             )
+        # Remote control switched off on the panel ("0"): the app disables its start
+        # button, so the start is refused before anything is touched or sent. Stop is
+        # never gated.
+        if self._command_name == "startProgram":
+            start_type = self._appliance_data.get("type")
+            if start_blocked(start_type, self._get_attr):
+                _LOGGER.debug(
+                    "Button debug: start refused, remote control off id=%s type=%s",
+                    redact_id(self._appliance_id),
+                    start_type,
+                )
+                raise_if_start_blocked(start_type, self._get_attr)
 
         # Start: we apply the program chosen from the select (if present).
         # We read it here on the HA event loop and pass it into _inner.

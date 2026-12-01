@@ -142,6 +142,8 @@ COMMAND = cap(budget(1))
 # sequence, each of which may re-login inline like a command.
 CELLAR_PROBE = cap(budget(2))
 # The troubleshooting text of one appliance error: one GET, which may re-login inline.
+# One appliance's context read again after a command (B7-3): the same.
+COMMAND_REFRESH = cap(CYCLE_READ)
 TROUBLESHOOTING = cap(budget(1))
 # One appliance polled by the coordinator (hon_client._update_appliance_sync).
 APPLIANCE_POLL = cap(APPLIANCE_ONE)

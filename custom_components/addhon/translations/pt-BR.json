@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Entre com sua conta hOn",
-        "description": "Insira as credenciais do app Haier hOn. O mesmo e-mail e senha que você usa no aplicativo.\n\n⚠️ Esta integração não é oficial e usa a API hOn sem autorização da Haier.",
+        "description": "Insira as credenciais do app Haier hOn. O mesmo e-mail e senha que você usa no aplicativo.\n\nEsta integração não é oficial e usa a API hOn sem autorização da Haier.",
         "data": {
           "email": "E-mail",
           "password": "Senha",
@@ -107,6 +107,28 @@
         "level": {
           "name": "Nível",
           "description": "Nível de log a aplicar ao canal MQTT em tempo real do hOn."
+        }
+      }
+    },
+    "set_eco_schedule": {
+      "name": "Definir períodos eco",
+      "description": "Aquecedor de água com bomba de calor: grava os períodos eco do mesmo jeito que o app hOn (o esquema, depois os dias, depois os períodos; um esquema ou dias sem alteração não são reenviados), um passo por vez, cada um confirmado pelo aparelho antes do próximo, cerca de 15 segundos por passo. Somente no modo Eco, com a opção experimental ativada, nas séries m7 e m8.",
+      "fields": {
+        "scheme": {
+          "name": "Esquema",
+          "description": "same: os mesmos períodos todos os dias. different: os períodos abaixo nos dias escolhidos, os outros períodos nos demais dias."
+        },
+        "days": {
+          "name": "Dias",
+          "description": "Somente com different: os dias consecutivos, de segunda a domingo, que usam os períodos abaixo."
+        },
+        "windows": {
+          "name": "Períodos",
+          "description": "Até 3 períodos escritos HH:MM-HH:MM, minutos 00, 15, 30 ou 45. Todos os dias com same, nos dias escolhidos com different. Vazio: nenhum período."
+        },
+        "other_windows": {
+          "name": "Outros períodos",
+          "description": "Somente com different: até 3 períodos para os demais dias."
         }
       }
     }
@@ -266,6 +288,9 @@
       },
       "ac_total_energy": {
         "name": "Energia total do ar-condicionado"
+      },
+      "ac_power": {
+        "name": "Potência do ar-condicionado"
       },
       "pm25": {
         "name": "PM2.5"
@@ -489,6 +514,21 @@
           "holding": "Mantendo"
         }
       },
+      "target_temp": {
+        "name": "Temperatura alvo"
+      },
+      "hot_water_available": {
+        "name": "Água quente disponível"
+      },
+      "heat_pump_mode": {
+        "name": "Modo",
+        "state": {
+          "auto": "Auto",
+          "eco": "Eco",
+          "electric": "Elétrico",
+          "vacation": "Férias"
+        }
+      },
       "heat_pump_state": {
         "name": "Estado",
         "state": {
@@ -649,6 +689,18 @@
           "cheese": "Queijos",
           "fruit_and_veg": "Frutas e verduras"
         }
+      },
+      "eco_window": {
+        "name": "Período eco"
+      },
+      "compressor_energy": {
+        "name": "Energia do compressor"
+      },
+      "heater_energy": {
+        "name": "Energia da resistência elétrica"
+      },
+      "heat_produced": {
+        "name": "Calor produzido"
       }
     },
     "binary_sensor": {
@@ -669,6 +721,18 @@
       },
       "child_lock": {
         "name": "Trava infantil"
+      },
+      "compressor_heating": {
+        "name": "Aquecimento por compressor"
+      },
+      "electric_heating": {
+        "name": "Aquecimento elétrico"
+      },
+      "boost": {
+        "name": "Boost"
+      },
+      "sterilization_running": {
+        "name": "Esterilização"
       },
       "drum_clean_needed": {
         "name": "Limpeza do tambor necessária"
@@ -883,6 +947,9 @@
       "combi_mode_zone6": {
         "name": "Zona 6 em ponte"
       },
+      "vacation_active": {
+        "name": "Modo férias"
+      },
       "defrost": {
         "name": "Degelo"
       }
@@ -890,6 +957,9 @@
     "switch": {
       "boost": {
         "name": "Boost"
+      },
+      "sterilization_schedule": {
+        "name": "Esterilização programada"
       },
       "sleep": {
         "name": "Modo noturno"
@@ -1087,6 +1157,12 @@
       },
       "delay_off_time": {
         "name": "Atraso de desligamento"
+      },
+      "sterilization_interval": {
+        "name": "Intervalo de esterilização"
+      },
+      "sterilization_temperature": {
+        "name": "Temperatura de esterilização"
       }
     },
     "select": {
@@ -1138,6 +1214,15 @@
           "quick_cool": "Resfriamento rápido",
           "fruit_and_veg": "Frutas e verduras"
         }
+      },
+      "wine_program": {
+        "name": "Programa"
+      },
+      "wine_program_zone2": {
+        "name": "Programa da zona 2"
+      },
+      "wine_program_zone3": {
+        "name": "Programa da zona 3"
       },
       "spin_speed": {
         "name": "Velocidade de centrifugação"
@@ -1333,6 +1418,9 @@
       },
       "reset_debug": {
         "name": "Redefinir depuração"
+      },
+      "vacation_clear": {
+        "name": "Cancelar férias"
       }
     },
     "fan": {
@@ -1341,6 +1429,30 @@
       },
       "hood": {
         "name": "Coifa"
+      }
+    },
+    "water_heater": {
+      "heat_pump_water_heater": {
+        "name": "Aquecedor de água",
+        "state": {
+          "heat_pump": "Auto",
+          "eco": "Eco",
+          "electric": "Elétrico",
+          "off": "Desligado"
+        }
+      }
+    },
+    "date": {
+      "vacation_start": {
+        "name": "Início das férias"
+      },
+      "vacation_end": {
+        "name": "Fim das férias"
+      }
+    },
+    "time": {
+      "sterilization_time": {
+        "name": "Horário da esterilização"
       }
     }
   },
@@ -1360,6 +1472,9 @@
     "hpwh_boost_at_target": {
       "message": "O boost não pode iniciar: a água já está na temperatura definida."
     },
+    "hpwh_set_temperature_operation_mode": {
+      "message": "Defina o modo com set_operation_mode e depois a temperatura."
+    },
     "hpwh_sterilization_running": {
       "message": "Indisponível enquanto o ciclo anti-legionela está em execução."
     },
@@ -1369,14 +1484,26 @@
     "hpwh_unavailable": {
       "message": "O aquecedor de água não aceita comandos agora: verifique os erros e o controle remoto no painel."
     },
+    "hpwh_vacation_active": {
+      "message": "Indisponível enquanto o modo férias estiver ativado."
+    },
     "invalid_setpoint": {
       "message": "O valor {value} não é permitido (permitidos: {allowed})."
+    },
+    "wine_temperature_no_program": {
+      "message": "Nenhum programa desta zona aceita {value} °C (aceitas: {allowed}). Nada foi enviado."
     },
     "program_not_found": {
       "message": "O programa \"{program}\" não foi encontrado."
     },
     "program_not_supported": {
       "message": "O programa \"{program}\" não é suportado por este dispositivo."
+    },
+    "remote_control_off": {
+      "message": "O controle remoto está desligado no aparelho: ative-o no painel do aparelho para iniciar um programa pelo Home Assistant."
+    },
+    "hvac_mode_not_supported": {
+      "message": "O modo \"{mode}\" não é suportado por este dispositivo."
     },
     "setpoint_cleared_modes": {
       "message": "O aparelho estava escolhendo esta temperatura, então os modos ativos foram desligados. Defina a temperatura novamente."
@@ -1401,12 +1528,52 @@
     },
     "speed_not_supported": {
       "message": "Este purificador funciona em modos discretos e não tem velocidade de ventilação. Defina um modo predefinido em vez de uma porcentagem."
+    },
+    "vacation_dates_read_only": {
+      "message": "As datas das férias só podem ser alteradas com a opção experimental ativada."
+    },
+    "sterilization_time_read_only": {
+      "message": "O horário da esterilização só pode ser alterado com a opção experimental ativada."
+    },
+    "hpwh_write_not_supported": {
+      "message": "Este aquecedor de água não aceita esta configuração pelo Home Assistant: a série ou o esquema de comandos dele não é suportado."
+    },
+    "hpwh_vacation_dates_order": {
+      "message": "As férias precisam terminar depois do dia em que começam."
+    },
+    "hpwh_sterilization_unreadable": {
+      "message": "As configurações atuais de esterilização não podem ser lidas, então não podem ser reenviadas sem alteração: tente novamente após a próxima atualização."
+    },
+    "hpwh_eco_first": {
+      "message": "Mude o aquecedor de água para Eco primeiro."
+    },
+    "hpwh_eco_days_invalid": {
+      "message": "Com períodos diferentes por dia, escolha um ou mais dias consecutivos, de segunda a domingo."
+    },
+    "hpwh_eco_different_only": {
+      "message": "Os dias e os outros períodos se aplicam somente ao esquema different."
+    },
+    "hpwh_eco_window_invalid": {
+      "message": "O período {window} não é válido: escreva HH:MM-HH:MM, minutos 00, 15, 30 ou 45, com o fim depois do início e sem se sobrepor a outro período."
+    },
+    "hpwh_eco_too_many_windows": {
+      "message": "No máximo 3 períodos por conjunto."
+    },
+    "hpwh_eco_step_not_applied": {
+      "message": "O aquecedor de água não aplicou o passo {step} de {steps} dos períodos eco; os passos seguintes não foram enviados."
     }
   },
   "issues": {
     "inventory_changed": {
       "title": "Os aparelhos da sua conta hOn mudaram",
-      "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nRecarregue a integração (Configurações > Dispositivos e serviços > Haier hOn > Recarregar) para aplicar a mudança. Este aviso desaparece sozinho após o recarregamento, ou se a lista voltar ao que era."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Recarregar a integração",
+            "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nConfirme para recarregar a integração e aplicar a mudança. Até lá, os aparelhos removidos da conta deixam de ser consultados e aparecem como indisponíveis. Este aviso também desaparece sozinho se a lista voltar ao que era."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "A lista de programas da geladeira foi substituída",

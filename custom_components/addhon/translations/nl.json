@@ -1,0 +1,1583 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aanmelden met je hOn-account",
+        "description": "Voer de inloggegevens van je Haier hOn-app in: hetzelfde e-mailadres en wachtwoord als in de mobiele app.\n\nDeze integratie is niet officieel en gebruikt de hOn-API zonder toestemming van Haier.",
+        "data": {
+          "email": "E-mail",
+          "password": "Wachtwoord",
+          "auth_diagnostics": "Aanmelddiagnose verzamelen"
+        },
+        "data_description": {
+          "auth_diagnostics": "Als het aanmelden mislukt, wordt gedetailleerde, opgeschoonde technische informatie vastgelegd in het log van Home Assistant. Inloggegevens, tokens en persoonsgegevens worden niet opgenomen."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Je hOn-account opnieuw verifiëren",
+        "description": "De inloggegevens voor {email} zijn niet meer geldig. Voer het wachtwoord opnieuw in.",
+        "data": {
+          "password": "Wachtwoord",
+          "auth_diagnostics": "Aanmelddiagnose verzamelen"
+        },
+        "data_description": {
+          "auth_diagnostics": "Als het aanmelden mislukt, wordt gedetailleerde, opgeschoonde technische informatie vastgelegd in het log van Home Assistant. Inloggegevens, tokens en persoonsgegevens worden niet opgenomen."
+        }
+      },
+      "2fa": {
+        "title": "Verificatie in twee stappen",
+        "description": "Voor je hOn-account is tweestapsverificatie ingeschakeld. Voer de verificatiecode in die we je per e-mail hebben gestuurd. Vink voor een nieuwe code \"Code opnieuw verzenden\" aan en verstuur het formulier.",
+        "data": {
+          "code": "Verificatiecode",
+          "resend": "Code opnieuw verzenden"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kan geen verbinding maken met de hOn-servers. Controleer je internetverbinding. ({error_code})",
+      "invalid_auth": "Ongeldige inloggegevens. Controleer je e-mailadres en wachtwoord. ({error_code})",
+      "unknown": "Onverwachte fout. Bekijk het log van Home Assistant. ({error_code})",
+      "invalid_credentials": "Ongeldig e-mailadres of wachtwoord. ({error_code})",
+      "auth_introduce": "Kan de hOn-aanmelding niet starten. ({error_code})",
+      "auth_login": "Aanmelding geweigerd: controleer je e-mailadres en wachtwoord. ({error_code})",
+      "auth_get_token": "Kan het sessietoken van hOn niet ophalen. ({error_code})",
+      "auth_api_auth": "hOn heeft de API-autorisatie geweigerd. ({error_code})",
+      "mfa_required": "Er is een verificatiecode nodig om het aanmelden af te ronden. ({error_code})",
+      "mfa_code_invalid": "De verificatiecode is onjuist of verlopen. Voer hem opnieuw in of vraag een nieuwe aan. ({error_code})",
+      "mfa_send_failed": "Kan de verificatiecode niet verzenden. Wacht even en tik op Opnieuw verzenden. ({error_code})",
+      "mfa_service_error": "De verificatiedienst had een tijdelijk probleem. Probeer de code zo meteen opnieuw. ({error_code})",
+      "mfa_token_after_verify_failed": "Je code is geaccepteerd, maar het aanmelden kon niet worden afgerond. Begin opnieuw met aanmelden. ({error_code})",
+      "account_action_required": "Je wachtwoord is geaccepteerd, maar hOn vraagt om een extra stap voor het account (bijvoorbeeld een nieuw wachtwoord instellen of voorwaarden accepteren). Meld je aan op de website of in de app van hOn, voer de gevraagde stap uit en probeer het hier daarna opnieuw. ({error_code})",
+      "appliance_list_failed": "Kan de lijst met je apparaten niet ophalen. ({error_code})",
+      "network_timeout": "Time-out bij het contact met de hOn-servers. Controleer je internetverbinding. ({error_code})",
+      "auth_timeout": "Time-out bij het aanmelden bij hOn. De servers zijn traag of je verbinding is weggevallen. Probeer het opnieuw. ({error_code})",
+      "refresh_timeout": "Time-out bij het vernieuwen van de hOn-sessie. Probeer het zo meteen opnieuw. ({error_code})",
+      "dns_failure": "Kan de hOn-servers niet opzoeken (DNS). Controleer je netwerk en DNS. ({error_code})",
+      "tls_failure": "TLS- of certificaatfout bij het contact met hOn. Controleer de systeemdatum en -tijd en het netwerk. ({error_code})",
+      "connection_refused": "Kan geen verbinding maken met de hOn-servers (geweigerd, verbroken of onbereikbaar). Controleer je netwerk en firewall. ({error_code})",
+      "rate_limited": "Te veel verzoeken aan hOn. Wacht een paar minuten en probeer het opnieuw. ({error_code})",
+      "server_error": "De hOn-servers gaven een fout terug. Probeer het later opnieuw. ({error_code})",
+      "loop_timeout": "Time-out bij het instellen van hOn. Controleer je internetverbinding en probeer het opnieuw. ({error_code})",
+      "decode_error": "Onleesbaar antwoord van de hOn-servers. Probeer het later opnieuw. ({error_code})"
+    },
+    "abort": {
+      "already_configured": "Dit hOn-account is al geconfigureerd.",
+      "reauth_successful": "Opnieuw verifiëren is gelukt.",
+      "reauth_account_mismatch": "De nieuwe inloggegevens moeten bij hetzelfde hOn-account horen.",
+      "reauth_entry_not_found": "De configuratie bestaat niet meer. Voeg de integratie opnieuw toe.",
+      "mfa_no_challenge": "De sessie voor tweestapsverificatie is verlopen. Begin opnieuw."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opties",
+        "data": {
+          "enable_debug": "Debuglogging inschakelen",
+          "enable_mqtt_debug": "MQTT-realtime-debug inschakelen",
+          "enable_experimental": "Experimentele entiteiten inschakelen"
+        },
+        "data_description": {
+          "enable_debug": "Zet het logniveau van deze integratie op DEBUG (aanmelden, apparaatdetectie, polling, opdrachten). Schakel uit om terug te gaan naar het niveau dat in Home Assistant is ingesteld. De meldingen van het MQTT-realtimekanaal blijven onderdrukt zolang de eigen schakelaar daarvan uit staat.",
+          "enable_mqtt_debug": "Maakt het MQTT-realtimekanaal zeer uitgebreid. Laat dit normaal uit; het geldt alleen voor de MQTT-logger van deze integratie, niet voor de onderliggende AWS IoT-bibliotheken (gebruik daarvoor de loggerconfiguratie van Home Assistant).",
+          "enable_experimental": "Voegt entiteiten toe waarvan de betekenis berust op onvolledig bewijs: ze kunnen onjuist zijn, een andere naam krijgen en weer verdwijnen. Ze blijven onbeschikbaar voor elke meting die niet is bevestigd. Een wijziging herlaadt de integratie."
+        }
+      }
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Nu vernieuwen",
+      "description": "Forceert direct een cloudpeiling voor alle geconfigureerde hOn-accounts. De variant voor automatiseringen van de knop \"Nu vernieuwen\" van elk apparaat: alle geladen coördinatoren halen meteen nieuwe gegevens op, in plaats van te wachten op de volgende geplande peiling. Heeft geen opties en geldt voor de hele integratie."
+    },
+    "set_log_level": {
+      "name": "Diagnostisch logniveau instellen",
+      "description": "Wijzigt het logniveau van de Haier hOn-integratie en van de loggers van de eigen hOn-client die worden gebruikt om aanmelden, apparaatdetectie, opnieuw verifiëren en polling te diagnosticeren. Gebruik \"debug\" als apparaten niet verschijnen en ga daarna terug naar \"warning\" om de meldingen te beperken. Schakelt de meldingen van het MQTT-realtimekanaal niet in: gebruik daarvoor de aparte dienst set_mqtt_log_level.",
+      "fields": {
+        "level": {
+          "name": "Niveau",
+          "description": "Toe te passen diagnostisch logniveau."
+        }
+      }
+    },
+    "set_mqtt_log_level": {
+      "name": "MQTT-logniveau instellen",
+      "description": "Wijzigt het logniveau van het hOn-MQTT-realtimekanaal. Standaard zijn de meldingen over pogingen om opnieuw te verbinden gedempt (warning). Stel \"debug\" in om problemen met realtime-pushberichten te diagnosticeren en daarna \"warning\" om ze weer te dempen. Niet blijvend: na een herstart van Home Assistant is het kanaal weer gedempt.",
+      "fields": {
+        "level": {
+          "name": "Niveau",
+          "description": "Logniveau voor het hOn-MQTT-realtimekanaal."
+        }
+      }
+    },
+    "set_eco_schedule": {
+      "name": "Eco-tijdvakken instellen",
+      "description": "Warmtepompboiler: schrijft de eco-tijdvakken zoals de hOn-app dat doet (eerst het schema, dan de dagen, dan de tijdvakken; een ongewijzigd schema of ongewijzigde dagen worden niet opnieuw verzonden), stap voor stap, elke stap door het apparaat bevestigd voor de volgende, ongeveer 15 seconden per stap. Alleen in de Eco-modus, met de experimentele optie ingeschakeld, bij de series m7 en m8.",
+      "fields": {
+        "scheme": {
+          "name": "Schema",
+          "description": "same: elke dag dezelfde tijdvakken. different: de tijdvakken hieronder op de gekozen dagen, de andere tijdvakken op de overige dagen."
+        },
+        "days": {
+          "name": "Dagen",
+          "description": "Alleen met different: de opeenvolgende dagen, van maandag tot zondag, die de tijdvakken hieronder gebruiken."
+        },
+        "windows": {
+          "name": "Tijdvakken",
+          "description": "Maximaal 3 tijdvakken geschreven als HH:MM-HH:MM, minuten 00, 15, 30 of 45. Elke dag met same, op de gekozen dagen met different. Leeg: geen tijdvak."
+        },
+        "other_windows": {
+          "name": "Andere tijdvakken",
+          "description": "Alleen met different: maximaal 3 tijdvakken voor de overige dagen."
+        }
+      }
+    }
+  },
+  "device": {
+    "diagnostics": {
+      "name": "addhOn-diagnose"
+    },
+    "lc_washer": {
+      "name": "{name} Wasmachine"
+    },
+    "lc_dryer": {
+      "name": "{name} Droger"
+    }
+  },
+  "entity": {
+    "event": {
+      "laundry_cycle": {
+        "name": "Cyclus",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "program_finished": "Programma voltooid",
+              "care_started": "Verzorgingsfase gestart",
+              "care_finished": "Verzorgingsfase voltooid",
+              "cycle_ended": "Cyclus beëindigd"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "state": {
+        "name": "Status",
+        "state": {
+          "idle": "Inactief",
+          "selection": "Selectie",
+          "running": "Bezig",
+          "paused": "Gepauzeerd",
+          "delayed_start": "Uitgestelde start",
+          "delayed_start_running": "Uitgestelde start (bezig)",
+          "error": "Fout",
+          "finished": "Voltooid",
+          "test": "Test",
+          "stopped": "Gestopt",
+          "keep_fresh": "Fris houden"
+        }
+      },
+      "remaining_time": {
+        "name": "Resterende tijd"
+      },
+      "total_washes": {
+        "name": "Totaal aantal cycli"
+      },
+      "total_water": {
+        "name": "Totaal waterverbruik"
+      },
+      "total_energy": {
+        "name": "Totaal energieverbruik"
+      },
+      "current_energy": {
+        "name": "Huidig energieverbruik"
+      },
+      "current_water": {
+        "name": "Huidig waterverbruik"
+      },
+      "program_name": {
+        "name": "Programma"
+      },
+      "program_phase": {
+        "name": "Fase",
+        "state": {
+          "ready": "Gereed",
+          "washing": "Wassen",
+          "rinsing": "Spoelen",
+          "drying": "Drogen",
+          "steam": "Stoom",
+          "spinning": "Centrifugeren",
+          "weighing": "Wegen",
+          "rotation_start": "Start trommelrotatie",
+          "refresh": "Opfrissen",
+          "scheduled": "Gepland",
+          "tumbling": "Trommelbeweging",
+          "heating": "Verwarmen"
+        }
+      },
+      "errors": {
+        "name": "Fouten"
+      },
+      "anti_crease_time": {
+        "name": "Duur kreukbescherming"
+      },
+      "delay_time": {
+        "name": "Startuitstel"
+      },
+      "loading_percentage": {
+        "name": "Gemiddelde belading"
+      },
+      "dry_level": {
+        "name": "Droogniveau"
+      },
+      "temp_level": {
+        "name": "Temperatuurniveau"
+      },
+      "spin_speed": {
+        "name": "Centrifugesnelheid"
+      },
+      "wash_temperature": {
+        "name": "Wastemperatuur"
+      },
+      "dirty_level": {
+        "name": "Vervuilingsgraad"
+      },
+      "stain_type": {
+        "name": "Soort vlek",
+        "state": {
+          "none": "Geen",
+          "wine": "Wijn",
+          "grass": "Gras",
+          "soil": "Aarde",
+          "blood": "Bloed",
+          "milk": "Melk",
+          "cooking_oil": "Bakolie",
+          "tea": "Thee",
+          "coffee": "Koffie",
+          "chocolate": "Chocolade",
+          "lip_gloss": "Lipgloss",
+          "curry": "Curry",
+          "milk_tea": "Melkthee",
+          "chili_oil": "Chili-olie",
+          "blue_ink": "Blauwe inkt",
+          "color_pencil": "Kleurpotlood",
+          "shoe_cream": "Schoensmeer",
+          "oil_pastel": "Oliepastel",
+          "blueberry": "Bosbes",
+          "sweat": "Zweet",
+          "egg": "Ei",
+          "ketchup": "Ketchup",
+          "baby_food": "Babyvoeding",
+          "soy_sauce": "Sojasaus",
+          "bean_paste": "Bonenpasta",
+          "chili_sauce": "Chilisaus",
+          "fruit": "Fruit"
+        }
+      },
+      "temp_indoor": {
+        "name": "Binnentemperatuur"
+      },
+      "temp_outdoor": {
+        "name": "Buitentemperatuur"
+      },
+      "humidity_indoor": {
+        "name": "Luchtvochtigheid binnen"
+      },
+      "compressor_freq": {
+        "name": "Compressorfrequentie"
+      },
+      "ac_total_energy": {
+        "name": "Totale energie airconditioner"
+      },
+      "ac_power": {
+        "name": "Vermogen airconditioner"
+      },
+      "pm25": {
+        "name": "PM2.5"
+      },
+      "co2": {
+        "name": "CO2"
+      },
+      "ch2o": {
+        "name": "Formaldehyde"
+      },
+      "pm10": {
+        "name": "PM10"
+      },
+      "voc": {
+        "name": "VOS"
+      },
+      "co": {
+        "name": "Koolmonoxide"
+      },
+      "air_quality": {
+        "name": "Luchtkwaliteit"
+      },
+      "water_hardness": {
+        "name": "Waterhardheid"
+      },
+      "eco_index": {
+        "name": "Eco-index"
+      },
+      "water_efficiency": {
+        "name": "Waterefficiëntie"
+      },
+      "water_saving": {
+        "name": "Waterbesparing"
+      },
+      "current_wash_cycle": {
+        "name": "Huidige cyclus"
+      },
+      "remaining_rinses": {
+        "name": "Resterende spoelbeurten"
+      },
+      "detergent_level": {
+        "name": "Wasmiddeldosis"
+      },
+      "detergent_weight": {
+        "name": "Gedoseerd wasmiddel"
+      },
+      "softener_weight": {
+        "name": "Gedoseerde wasverzachter"
+      },
+      "liquid_detergent_dose": {
+        "name": "Dosis vloeibaar wasmiddel"
+      },
+      "powder_detergent_dose": {
+        "name": "Dosis waspoeder"
+      },
+      "estimated_weight": {
+        "name": "Geschat gewicht"
+      },
+      "mean_water_consumption": {
+        "name": "Gemiddeld waterverbruik"
+      },
+      "program_duration": {
+        "name": "Programmaduur"
+      },
+      "temp_zone1": {
+        "name": "Temperatuur zone 1"
+      },
+      "temp_zone2": {
+        "name": "Temperatuur zone 2"
+      },
+      "temp_zone3": {
+        "name": "Temperatuur zone 3"
+      },
+      "temp_zone4": {
+        "name": "Temperatuur zone 4"
+      },
+      "temp_zone5": {
+        "name": "Temperatuur zone 5"
+      },
+      "temp_zone6": {
+        "name": "Temperatuur zone 6"
+      },
+      "temp_upper": {
+        "name": "Temperatuur bovenste zone"
+      },
+      "temp_lower": {
+        "name": "Temperatuur onderste zone"
+      },
+      "temp_ambient": {
+        "name": "Omgevingstemperatuur"
+      },
+      "humidity_ambient": {
+        "name": "Omgevingsvochtigheid"
+      },
+      "humidity_zone1": {
+        "name": "Vochtigheid zone 1"
+      },
+      "humidity_zone2": {
+        "name": "Vochtigheid zone 2"
+      },
+      "temp_cavity": {
+        "name": "Oventemperatuur"
+      },
+      "probe_temp_1": {
+        "name": "Temperatuur sonde 1"
+      },
+      "probe_temp_2": {
+        "name": "Temperatuur sonde 2"
+      },
+      "probe_target_temp_1": {
+        "name": "Doeltemperatuur sonde 1"
+      },
+      "salt_level": {
+        "name": "Zoutniveau",
+        "state": {
+          "ok": "OK",
+          "low": "Laag",
+          "critical": "Kritiek",
+          "empty": "Leeg"
+        }
+      },
+      "rinse_aid_level": {
+        "name": "Niveau glansspoelmiddel",
+        "state": {
+          "ok": "OK",
+          "low": "Laag",
+          "critical": "Kritiek",
+          "empty": "Leeg"
+        }
+      },
+      "fan_speed": {
+        "name": "Ventilatorsnelheid"
+      },
+      "current_power": {
+        "name": "Vermogen"
+      },
+      "descaling_cycles": {
+        "name": "Cycli tot ontkalken"
+      },
+      "lifetime_cycles": {
+        "name": "Totaal aantal cycli"
+      },
+      "water_temp": {
+        "name": "Watertemperatuur"
+      },
+      "temp_inlet": {
+        "name": "Inlaattemperatuur"
+      },
+      "temp_outlet": {
+        "name": "Uitlaattemperatuur"
+      },
+      "power": {
+        "name": "Vermogen"
+      },
+      "water_volume": {
+        "name": "Beschikbaar water"
+      },
+      "heating_remaining": {
+        "name": "Tijd tot doel"
+      },
+      "battery": {
+        "name": "Batterij"
+      },
+      "power_mode": {
+        "name": "Zuigkracht",
+        "state": {
+          "auto": "Auto",
+          "turbo": "Turbo",
+          "quiet": "Stil"
+        }
+      },
+      "last_work_area": {
+        "name": "Laatst gereinigde oppervlakte"
+      },
+      "total_work_area": {
+        "name": "Totaal gereinigde oppervlakte"
+      },
+      "machine_mode": {
+        "name": "Status",
+        "state": {
+          "idle": "Inactief",
+          "selection": "Selectie",
+          "running": "Bezig",
+          "paused": "Gepauzeerd",
+          "delayed_start": "Uitgestelde start",
+          "delayed_start_running": "Uitgestelde start (bezig)",
+          "error": "Fout",
+          "finished": "Voltooid",
+          "test": "Test",
+          "stopped": "Gestopt",
+          "keep_fresh": "Fris houden"
+        }
+      },
+      "vacuum_state": {
+        "name": "Status",
+        "state": {
+          "waiting": "Wachten",
+          "auto_cleaning": "Automatisch reinigen",
+          "spot_cleaning": "Plaatselijk reinigen",
+          "paused": "Gepauzeerd",
+          "full_and_go": "Full & Go",
+          "cleaning_completed": "Reiniging voltooid",
+          "charging": "Opladen"
+        }
+      },
+      "dryer_phase": {
+        "name": "Fase",
+        "state": {
+          "ready": "Gereed",
+          "heating": "Verwarmen",
+          "drying": "Drogen",
+          "cooling": "Afkoelen",
+          "rotation": "Trommelbeweging"
+        }
+      },
+      "heater_phase": {
+        "name": "Fase",
+        "state": {
+          "ready": "Gereed",
+          "heating": "Verwarmen",
+          "holding": "Op temperatuur houden"
+        }
+      },
+      "target_temp": {
+        "name": "Doeltemperatuur"
+      },
+      "hot_water_available": {
+        "name": "Beschikbaar warm water"
+      },
+      "heat_pump_mode": {
+        "name": "Modus",
+        "state": {
+          "auto": "Auto",
+          "eco": "Eco",
+          "electric": "Elektrisch",
+          "vacation": "Vakantie"
+        }
+      },
+      "heat_pump_state": {
+        "name": "Toestand",
+        "state": {
+          "off": "Uit",
+          "working": "In bedrijf",
+          "keep_warm": "Warm houden",
+          "sterilizing": "Bezig met sterilisatie",
+          "scheduled": "Gepland",
+          "error": "Fout",
+          "remote_control_off": "Bediening op afstand uitgeschakeld"
+        }
+      },
+      "filter_life": {
+        "name": "Levensduur filter"
+      },
+      "filter_cleaning": {
+        "name": "Levensduur voorfilter"
+      },
+      "total_work_time": {
+        "name": "Totale bedrijfstijd"
+      },
+      "pollen_level": {
+        "name": "Pollenniveau"
+      },
+      "air_quality_label": {
+        "name": "Beoordeling luchtkwaliteit (experimenteel)",
+        "state": {
+          "good": "Goed"
+        }
+      },
+      "debug_status": {
+        "name": "Debugstatus",
+        "state": {
+          "off": "Uit",
+          "integration": "Integratie",
+          "mqtt": "MQTT-realtime",
+          "full": "Integratie + MQTT"
+        }
+      },
+      "integration_log_level": {
+        "name": "Logniveau integratie"
+      },
+      "mqtt_log_level": {
+        "name": "MQTT-logniveau"
+      },
+      "appliances_discovered": {
+        "name": "Gevonden apparaten"
+      },
+      "last_refresh": {
+        "name": "Laatste vernieuwing"
+      },
+      "last_work_time": {
+        "name": "Laatste bedrijfstijd"
+      },
+      "power_zone1": {
+        "name": "Vermogensniveau zone 1"
+      },
+      "power_zone2": {
+        "name": "Vermogensniveau zone 2"
+      },
+      "power_zone3": {
+        "name": "Vermogensniveau zone 3"
+      },
+      "power_zone4": {
+        "name": "Vermogensniveau zone 4"
+      },
+      "power_zone5": {
+        "name": "Vermogensniveau zone 5"
+      },
+      "power_zone6": {
+        "name": "Vermogensniveau zone 6"
+      },
+      "remaining_time_zone1": {
+        "name": "Resterende tijd zone 1"
+      },
+      "remaining_time_zone2": {
+        "name": "Resterende tijd zone 2"
+      },
+      "remaining_time_zone3": {
+        "name": "Resterende tijd zone 3"
+      },
+      "remaining_time_zone4": {
+        "name": "Resterende tijd zone 4"
+      },
+      "remaining_time_zone5": {
+        "name": "Resterende tijd zone 5"
+      },
+      "remaining_time_zone6": {
+        "name": "Resterende tijd zone 6"
+      },
+      "plate_temp_zone1": {
+        "name": "Plaattemperatuur zone 1"
+      },
+      "plate_temp_zone2": {
+        "name": "Plaattemperatuur zone 2"
+      },
+      "plate_temp_zone3": {
+        "name": "Plaattemperatuur zone 3"
+      },
+      "plate_temp_zone4": {
+        "name": "Plaattemperatuur zone 4"
+      },
+      "plate_temp_zone5": {
+        "name": "Plaattemperatuur zone 5"
+      },
+      "plate_temp_zone6": {
+        "name": "Plaattemperatuur zone 6"
+      },
+      "program_code_zone1": {
+        "name": "Programmacode zone 1"
+      },
+      "program_code_zone2": {
+        "name": "Programmacode zone 2"
+      },
+      "program_code_zone3": {
+        "name": "Programmacode zone 3"
+      },
+      "program_code_zone4": {
+        "name": "Programmacode zone 4"
+      },
+      "program_code_zone5": {
+        "name": "Programmacode zone 5"
+      },
+      "program_code_zone6": {
+        "name": "Programmacode zone 6"
+      },
+      "program_phase_zone1": {
+        "name": "Programmafase zone 1"
+      },
+      "program_phase_zone2": {
+        "name": "Programmafase zone 2"
+      },
+      "program_phase_zone3": {
+        "name": "Programmafase zone 3"
+      },
+      "program_phase_zone4": {
+        "name": "Programmafase zone 4"
+      },
+      "program_phase_zone5": {
+        "name": "Programmafase zone 5"
+      },
+      "program_phase_zone6": {
+        "name": "Programmafase zone 6"
+      },
+      "timer_hh": {
+        "name": "Timer uren"
+      },
+      "timer_mm": {
+        "name": "Timer minuten"
+      },
+      "my_zone_mode": {
+        "name": "My Zone-modus (uitlezing)",
+        "state": {
+          "zero_fresh": "0 °C vers",
+          "quick_cool": "Snel koelen",
+          "chiller": "Koeler",
+          "cool_drink": "Koele dranken",
+          "cheese": "Kaas",
+          "fruit_and_veg": "Groente en fruit"
+        }
+      },
+      "eco_window": {
+        "name": "Eco-tijdvak"
+      },
+      "compressor_energy": {
+        "name": "Energie compressor"
+      },
+      "heater_energy": {
+        "name": "Energie elektrisch verwarmingselement"
+      },
+      "heat_produced": {
+        "name": "Geproduceerde warmte"
+      }
+    },
+    "binary_sensor": {
+      "door_open": {
+        "name": "Deur"
+      },
+      "door_lock": {
+        "name": "Deur vergrendeld"
+      },
+      "pause": {
+        "name": "Gepauzeerd"
+      },
+      "auto_detergent": {
+        "name": "Automatische wasmiddeldosering"
+      },
+      "auto_softener": {
+        "name": "Automatische wasverzachterdosering"
+      },
+      "child_lock": {
+        "name": "Kinderslot"
+      },
+      "compressor_heating": {
+        "name": "Verwarmen met compressor"
+      },
+      "electric_heating": {
+        "name": "Elektrisch verwarmen"
+      },
+      "boost": {
+        "name": "Boost"
+      },
+      "sterilization_running": {
+        "name": "Sterilisatie"
+      },
+      "drum_clean_needed": {
+        "name": "Trommelreiniging nodig"
+      },
+      "filter_clean_needed": {
+        "name": "Filterreiniging nodig"
+      },
+      "dry_clean_needed": {
+        "name": "Condensorreiniging nodig"
+      },
+      "water_tank_full": {
+        "name": "Waterreservoir vol"
+      },
+      "connectivity": {
+        "name": "Connectiviteit"
+      },
+      "remote_control": {
+        "name": "Bediening op afstand"
+      },
+      "preheat": {
+        "name": "Voorverwarmen"
+      },
+      "probe_connected_1": {
+        "name": "Sonde 1 aangesloten"
+      },
+      "extra_dry": {
+        "name": "Extra droog in gebruik"
+      },
+      "half_load": {
+        "name": "Halve belading in gebruik"
+      },
+      "auto_open_door": {
+        "name": "Automatische deuropening in gebruik"
+      },
+      "eco_express": {
+        "name": "Eco express in gebruik"
+      },
+      "add_dish": {
+        "name": "Vaat kan worden toegevoegd"
+      },
+      "keep_fresh": {
+        "name": "Fris houden"
+      },
+      "night_wash": {
+        "name": "Nachtwas"
+      },
+      "steam": {
+        "name": "Stoom"
+      },
+      "door_zone1": {
+        "name": "Deur zone 1"
+      },
+      "door2_zone1": {
+        "name": "Deur 2 zone 1"
+      },
+      "door_zone2": {
+        "name": "Deur zone 2"
+      },
+      "door_zone3": {
+        "name": "Deur zone 3"
+      },
+      "door_zone4": {
+        "name": "Deur zone 4"
+      },
+      "door_cavity1": {
+        "name": "Deur ovenruimte 1"
+      },
+      "door_cavity2": {
+        "name": "Deur ovenruimte 2"
+      },
+      "ice_maker": {
+        "name": "IJsmaker"
+      },
+      "ice_box_full": {
+        "name": "IJsbak vol"
+      },
+      "energy_saving": {
+        "name": "Energiebesparing"
+      },
+      "quick_cool": {
+        "name": "Supercool (uitlezing)"
+      },
+      "quick_freeze": {
+        "name": "Supervries (uitlezing)"
+      },
+      "auto_set": {
+        "name": "Auto-set (uitlezing)"
+      },
+      "holiday_mode": {
+        "name": "Vakantiemodus (uitlezing)"
+      },
+      "filter_change": {
+        "name": "Filter vervangen"
+      },
+      "ch2o_cleaning": {
+        "name": "Formaldehydereiniging"
+      },
+      "light": {
+        "name": "Licht"
+      },
+      "presence": {
+        "name": "Aanwezigheid"
+      },
+      "pan_zone1": {
+        "name": "Pan zone 1"
+      },
+      "pan_zone2": {
+        "name": "Pan zone 2"
+      },
+      "pan_zone3": {
+        "name": "Pan zone 3"
+      },
+      "pan_zone4": {
+        "name": "Pan zone 4"
+      },
+      "pan_zone5": {
+        "name": "Pan zone 5"
+      },
+      "pan_zone6": {
+        "name": "Pan zone 6"
+      },
+      "indicator_light": {
+        "name": "Controlelampje"
+      },
+      "eco_active": {
+        "name": "Eco actief"
+      },
+      "problem": {
+        "name": "Probleem"
+      },
+      "co_alarm": {
+        "name": "Koolmonoxide-indicatie (experimenteel, geen gecertificeerde melder)"
+      },
+      "update_ok": {
+        "name": "Update OK"
+      },
+      "filter_cleaning": {
+        "name": "Filterreiniging"
+      },
+      "running": {
+        "name": "Bezig"
+      },
+      "zone_on_zone1": {
+        "name": "Zone 1 aan"
+      },
+      "zone_on_zone2": {
+        "name": "Zone 2 aan"
+      },
+      "zone_on_zone3": {
+        "name": "Zone 3 aan"
+      },
+      "zone_on_zone4": {
+        "name": "Zone 4 aan"
+      },
+      "zone_on_zone5": {
+        "name": "Zone 5 aan"
+      },
+      "zone_on_zone6": {
+        "name": "Zone 6 aan"
+      },
+      "hot_zone1": {
+        "name": "Zone 1 heet"
+      },
+      "hot_zone2": {
+        "name": "Zone 2 heet"
+      },
+      "hot_zone3": {
+        "name": "Zone 3 heet"
+      },
+      "hot_zone4": {
+        "name": "Zone 4 heet"
+      },
+      "hot_zone5": {
+        "name": "Zone 5 heet"
+      },
+      "hot_zone6": {
+        "name": "Zone 6 heet"
+      },
+      "error_zone1": {
+        "name": "Fout zone 1"
+      },
+      "error_zone2": {
+        "name": "Fout zone 2"
+      },
+      "error_zone3": {
+        "name": "Fout zone 3"
+      },
+      "error_zone4": {
+        "name": "Fout zone 4"
+      },
+      "error_zone5": {
+        "name": "Fout zone 5"
+      },
+      "error_zone6": {
+        "name": "Fout zone 6"
+      },
+      "combi_mode_zone1": {
+        "name": "Zone 1 gekoppeld"
+      },
+      "combi_mode_zone2": {
+        "name": "Zone 2 gekoppeld"
+      },
+      "combi_mode_zone3": {
+        "name": "Zone 3 gekoppeld"
+      },
+      "combi_mode_zone4": {
+        "name": "Zone 4 gekoppeld"
+      },
+      "combi_mode_zone5": {
+        "name": "Zone 5 gekoppeld"
+      },
+      "combi_mode_zone6": {
+        "name": "Zone 6 gekoppeld"
+      },
+      "vacation_active": {
+        "name": "Vakantiemodus"
+      },
+      "defrost": {
+        "name": "Ontdooien"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      },
+      "sterilization_schedule": {
+        "name": "Geplande sterilisatie"
+      },
+      "sleep": {
+        "name": "Nachtmodus"
+      },
+      "mute": {
+        "name": "Stille modus"
+      },
+      "eco": {
+        "name": "Toetsgeluid"
+      },
+      "eco_mode": {
+        "name": "ECO-modus"
+      },
+      "rapid": {
+        "name": "Snel"
+      },
+      "health": {
+        "name": "Health"
+      },
+      "self_clean": {
+        "name": "Zelfreiniging"
+      },
+      "self_clean_56": {
+        "name": "Zelfreiniging 56°C"
+      },
+      "display": {
+        "name": "Display"
+      },
+      "light": {
+        "name": "Licht"
+      },
+      "ten_degree_heating": {
+        "name": "Verwarmen op 10°C"
+      },
+      "child_lock": {
+        "name": "Kinderslot"
+      },
+      "touch_tone": {
+        "name": "Toetsgeluid"
+      },
+      "human_sensing": {
+        "name": "Aanwezigheidssensor"
+      },
+      "electric_heating": {
+        "name": "Elektrisch verwarmen"
+      },
+      "fresh_air": {
+        "name": "Verse lucht"
+      },
+      "half_degree": {
+        "name": "Halve graad"
+      },
+      "energy_saving": {
+        "name": "Energiebesparing"
+      },
+      "extra_rinse_1": {
+        "name": "Extra spoelen 1"
+      },
+      "extra_rinse_2": {
+        "name": "Extra spoelen 2"
+      },
+      "extra_rinse_3": {
+        "name": "Extra spoelen 3"
+      },
+      "acquaplus": {
+        "name": "Acqua Plus"
+      },
+      "prewash": {
+        "name": "Voorwas"
+      },
+      "hygiene": {
+        "name": "Extra hygiëne"
+      },
+      "anticrease": {
+        "name": "Kreukbescherming"
+      },
+      "anti_crease_status": {
+        "name": "Kreukbescherming"
+      },
+      "good_night": {
+        "name": "Goedenacht"
+      },
+      "night_wash": {
+        "name": "Goedenacht"
+      },
+      "silent_mode": {
+        "name": "Stille modus"
+      },
+      "soak_prewash": {
+        "name": "Voorwas"
+      },
+      "fast_mode": {
+        "name": "Snelwas"
+      },
+      "intensive_mode": {
+        "name": "Intensief"
+      },
+      "sterilization": {
+        "name": "Sterilisatie"
+      },
+      "tumbling": {
+        "name": "Trommelbeweging"
+      },
+      "permanent_press": {
+        "name": "Fris houden"
+      },
+      "anti_crease_time": {
+        "name": "Duur kreukbescherming"
+      },
+      "best_ironing": {
+        "name": "Makkelijk strijken"
+      },
+      "pause": {
+        "name": "Pauze"
+      },
+      "debug_logging": {
+        "name": "Debuglogging"
+      },
+      "mqtt_realtime_debug": {
+        "name": "MQTT-realtime-debug"
+      },
+      "delay_timer": {
+        "name": "Uitschakeltimer"
+      },
+      "power": {
+        "name": "Aan/uit"
+      },
+      "auto_set": {
+        "name": "Auto-set"
+      },
+      "super_cool": {
+        "name": "Supercool"
+      },
+      "super_freeze": {
+        "name": "Supervries"
+      },
+      "holiday_mode": {
+        "name": "Vakantiemodus"
+      },
+      "eco_express": {
+        "name": "Eco express"
+      },
+      "half_load": {
+        "name": "Halve belading"
+      },
+      "extra_dry": {
+        "name": "Extra droog"
+      },
+      "intensive": {
+        "name": "Intensief plus"
+      },
+      "auto_open_door": {
+        "name": "Automatische deuropening"
+      },
+      "tabs": {
+        "name": "3-in-1-tabletten"
+      }
+    },
+    "number": {
+      "target_temp_zone1": {
+        "name": "Doeltemperatuur zone 1"
+      },
+      "target_temp_zone2": {
+        "name": "Doeltemperatuur zone 2"
+      },
+      "target_temp_zone3": {
+        "name": "Doeltemperatuur zone 3"
+      },
+      "target_temp_zone4": {
+        "name": "Doeltemperatuur zone 4"
+      },
+      "target_temp_upper": {
+        "name": "Doeltemperatuur bovenste zone"
+      },
+      "target_temp_lower": {
+        "name": "Doeltemperatuur onderste zone"
+      },
+      "target_temp": {
+        "name": "Doeltemperatuur"
+      },
+      "target_temp_oven": {
+        "name": "Oventemperatuur"
+      },
+      "delay_time": {
+        "name": "Uitgestelde start"
+      },
+      "main_wash_time": {
+        "name": "Wasintensiteit"
+      },
+      "aroma_time_on": {
+        "name": "Aroma aan-tijd (experimenteel)"
+      },
+      "aroma_time_off": {
+        "name": "Aroma uit-tijd (experimenteel)"
+      },
+      "delay_off_time": {
+        "name": "Uitschakelvertraging"
+      },
+      "sterilization_interval": {
+        "name": "Sterilisatie-interval"
+      },
+      "sterilization_temperature": {
+        "name": "Sterilisatietemperatuur"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Programma"
+      },
+      "aroma": {
+        "name": "Aroma",
+        "state": {
+          "off": "Uit",
+          "soft": "Zacht",
+          "mid": "Gemiddeld",
+          "h_biotics": "H-Biotics",
+          "custom": "Aangepast"
+        }
+      },
+      "panel_light": {
+        "name": "Paneelverlichting",
+        "state": {
+          "off": "Uit",
+          "low": "Laag",
+          "high": "Hoog"
+        }
+      },
+      "ref_program": {
+        "name": "Programma",
+        "state": {
+          "off": "Uit",
+          "holiday": "Vakantie",
+          "super_cool": "Supercool",
+          "super_freeze": "Supervries",
+          "auto_set": "Auto-set",
+          "quick_cool": "Snel koelen",
+          "zero_fresh": "Nul graden",
+          "fruit_and_veg": "Groente en fruit",
+          "soft_freeze": "Zacht invriezen",
+          "iot_daily_use": "Dagelijks gebruik",
+          "iot_extra_cold": "Extra koud",
+          "iot_extra_cold_water": "Extra koud (water)",
+          "iot_extra_ice": "Extra ijs",
+          "iot_high_efficiency": "Hoge efficiëntie",
+          "iot_special_food_core": "Speciale levensmiddelen"
+        }
+      },
+      "my_zone_mode": {
+        "name": "My Zone-modus",
+        "state": {
+          "zero_fresh": "0 °C vers",
+          "quick_cool": "Snel koelen",
+          "fruit_and_veg": "Groente en fruit"
+        }
+      },
+      "wine_program": {
+        "name": "Programma"
+      },
+      "wine_program_zone2": {
+        "name": "Programma zone 2"
+      },
+      "wine_program_zone3": {
+        "name": "Programma zone 3"
+      },
+      "spin_speed": {
+        "name": "Centrifugesnelheid"
+      },
+      "wash_temp": {
+        "name": "Temperatuur"
+      },
+      "dry_level": {
+        "name": "Droogniveau",
+        "state": {
+          "extra_dry": "Extra droog",
+          "cupboard": "Kastdroog",
+          "iron_dry": "Strijkdroog",
+          "hang_dry": "Hangdroog",
+          "smart_dry": "Slim drogen",
+          "wool_dry": "Wol drogen",
+          "ready_to_wear": "Draagklaar",
+          "no_dry": "Niet drogen"
+        }
+      },
+      "dry_time": {
+        "name": "Droogtijd",
+        "state": {
+          "10": "10 min",
+          "15": "15 min",
+          "20": "20 min",
+          "25": "25 min",
+          "30": "30 min",
+          "35": "35 min",
+          "40": "40 min",
+          "45": "45 min",
+          "50": "50 min",
+          "55": "55 min",
+          "59": "59 min",
+          "60": "60 min",
+          "70": "70 min",
+          "75": "75 min",
+          "80": "80 min",
+          "90": "90 min",
+          "95": "95 min",
+          "100": "100 min",
+          "105": "105 min",
+          "110": "110 min",
+          "120": "120 min",
+          "130": "130 min",
+          "135": "135 min",
+          "140": "140 min",
+          "150": "150 min",
+          "160": "160 min",
+          "170": "170 min",
+          "180": "180 min",
+          "190": "190 min",
+          "200": "200 min",
+          "210": "210 min",
+          "220": "220 min"
+        }
+      },
+      "temp_level": {
+        "name": "Temperatuurniveau",
+        "state": {
+          "minimum": "Minimum",
+          "low": "Laag",
+          "medium": "Gemiddeld",
+          "high": "Hoog"
+        }
+      },
+      "dirty_level": {
+        "name": "Vervuilingsgraad",
+        "state": {
+          "little": "Licht",
+          "normal": "Normaal",
+          "very": "Zwaar"
+        }
+      },
+      "steam_level": {
+        "name": "Stoomniveau",
+        "state": {
+          "no_steam": "Geen stoom",
+          "cotton": "Katoen",
+          "delicate": "Fijne was",
+          "synthetic": "Synthetisch"
+        }
+      },
+      "rinse_iterations": {
+        "name": "Aantal spoelbeurten"
+      },
+      "stain_type": {
+        "name": "Soort vlek",
+        "state": {
+          "none": "Geen",
+          "wine": "Wijn",
+          "grass": "Gras",
+          "soil": "Aarde",
+          "blood": "Bloed",
+          "milk": "Melk",
+          "cooking_oil": "Bakolie",
+          "tea": "Thee",
+          "coffee": "Koffie",
+          "chocolate": "Chocolade",
+          "lip_gloss": "Lipgloss",
+          "curry": "Curry",
+          "milk_tea": "Melkthee",
+          "chili_oil": "Chili-olie",
+          "blue_ink": "Blauwe inkt",
+          "color_pencil": "Kleurpotlood",
+          "shoe_cream": "Schoensmeer",
+          "oil_pastel": "Oliepastel",
+          "blueberry": "Bosbes",
+          "sweat": "Zweet",
+          "egg": "Ei",
+          "ketchup": "Ketchup",
+          "baby_food": "Babyvoeding",
+          "soy_sauce": "Sojasaus",
+          "bean_paste": "Bonenpasta",
+          "chili_sauce": "Chilisaus",
+          "fruit": "Fruit"
+        }
+      },
+      "fan_direction_vertical": {
+        "name": "Verticale luchtrichting",
+        "state": {
+          "position_2": "Positie 2",
+          "position_4": "Positie 4",
+          "position_5": "Positie 5",
+          "position_6": "Positie 6",
+          "position_7": "Positie 7",
+          "swing": "Zwenken"
+        }
+      },
+      "fan_direction_horizontal": {
+        "name": "Horizontale luchtrichting",
+        "state": {
+          "position_0": "Positie 0",
+          "position_3": "Positie 3",
+          "position_4": "Positie 4",
+          "position_5": "Positie 5",
+          "position_6": "Positie 6",
+          "swing": "Zwenken"
+        }
+      },
+      "power_limit": {
+        "name": "Limiet opgenomen vermogen",
+        "state": {
+          "no_limit": "Geen limiet",
+          "kw_2_5": "2,5 kW",
+          "kw_3_5": "3,5 kW",
+          "kw_4_5": "4,5 kW",
+          "kw_5_5": "5,5 kW",
+          "kw_6_5": "6,5 kW",
+          "kw_2_0": "2,0 kW",
+          "kw_3_0": "3,0 kW",
+          "kw_6_8": "6,8 kW",
+          "kw_7_2": "7,2 kW"
+        }
+      },
+      "diverter_level": {
+        "name": "Vaatwaskorf",
+        "state": {
+          "off": "Uit",
+          "upper": "Bovenkorf",
+          "lower": "Onderkorf",
+          "both": "Beide korven"
+        }
+      }
+    },
+    "button": {
+      "start_program": {
+        "name": "Programma starten"
+      },
+      "stop_program": {
+        "name": "Programma stoppen"
+      },
+      "ref_preset_iot_daily_use": {
+        "name": "Dagelijks gebruik toepassen"
+      },
+      "ref_preset_iot_extra_cold": {
+        "name": "Extra koud toepassen"
+      },
+      "ref_preset_iot_extra_cold_water": {
+        "name": "Extra koud (water) toepassen"
+      },
+      "ref_preset_iot_extra_ice": {
+        "name": "Extra ijs toepassen"
+      },
+      "ref_preset_iot_high_efficiency": {
+        "name": "Hoge efficiëntie toepassen"
+      },
+      "ref_preset_iot_special_food_core": {
+        "name": "Speciale levensmiddelen toepassen"
+      },
+      "force_refresh": {
+        "name": "Nu vernieuwen"
+      },
+      "reset_debug": {
+        "name": "Debug resetten"
+      },
+      "vacation_clear": {
+        "name": "Vakantie annuleren"
+      }
+    },
+    "fan": {
+      "purifier": {
+        "name": "Luchtreiniger"
+      },
+      "hood": {
+        "name": "Afzuigkap"
+      }
+    },
+    "water_heater": {
+      "heat_pump_water_heater": {
+        "name": "Boiler",
+        "state": {
+          "heat_pump": "Auto",
+          "eco": "Eco",
+          "electric": "Elektrisch",
+          "off": "Uit"
+        }
+      }
+    },
+    "date": {
+      "vacation_start": {
+        "name": "Begin vakantie"
+      },
+      "vacation_end": {
+        "name": "Einde vakantie"
+      }
+    },
+    "time": {
+      "sterilization_time": {
+        "name": "Tijdstip sterilisatie"
+      }
+    }
+  },
+  "exceptions": {
+    "appliance_or_client_unavailable": {
+      "message": "Het apparaat of de client is niet beschikbaar."
+    },
+    "aroma_custom_not_active": {
+      "message": "De aromatijden kunnen alleen worden gewijzigd terwijl de aangepaste aromamodus actief is."
+    },
+    "command_error": {
+      "message": "Opdracht mislukt: {error}"
+    },
+    "command_rejected": {
+      "message": "De hOn-dienst heeft de opdracht niet geaccepteerd."
+    },
+    "hpwh_boost_at_target": {
+      "message": "Boost kan niet starten: het water heeft de ingestelde temperatuur al bereikt."
+    },
+    "hpwh_set_temperature_operation_mode": {
+      "message": "Stel eerst de modus in met set_operation_mode en daarna de temperatuur."
+    },
+    "hpwh_sterilization_running": {
+      "message": "Niet beschikbaar zolang de anti-legionellacyclus loopt."
+    },
+    "hpwh_switch_on_first": {
+      "message": "Zet eerst de boiler aan."
+    },
+    "hpwh_unavailable": {
+      "message": "De boiler accepteert nu geen opdrachten: controleer de fouten en de bediening op afstand op het bedieningspaneel."
+    },
+    "hpwh_vacation_active": {
+      "message": "Niet beschikbaar zolang de vakantiemodus aan staat."
+    },
+    "invalid_setpoint": {
+      "message": "Waarde {value} is niet toegestaan (toegestaan: {allowed})."
+    },
+    "wine_temperature_no_program": {
+      "message": "Geen programma van deze zone accepteert {value} °C (toegestaan: {allowed}). Er is niets verzonden."
+    },
+    "program_not_found": {
+      "message": "Programma \"{program}\" is niet gevonden."
+    },
+    "program_not_supported": {
+      "message": "Programma \"{program}\" wordt niet ondersteund door dit apparaat."
+    },
+    "remote_control_off": {
+      "message": "Afstandsbediening staat uit op het apparaat: zet deze aan via het bedieningspaneel van het apparaat om een programma te starten vanuit Home Assistant."
+    },
+    "hvac_mode_not_supported": {
+      "message": "HVAC-modus \"{mode}\" wordt niet ondersteund door dit apparaat."
+    },
+    "setpoint_cleared_modes": {
+      "message": "Het apparaat koos deze temperatuur zelf, daarom zijn de actieve modi uitgeschakeld. Stel de temperatuur opnieuw in."
+    },
+    "setpoint_owned_by_mode": {
+      "message": "Er is een modus actief en het apparaat kiest deze temperatuur zelf. Dit apparaat kan die modus niet op afstand uitschakelen: gebruik het bedieningspaneel van het apparaat."
+    },
+    "purifier_not_running": {
+      "message": "Om dit te wijzigen moet bevestigd zijn dat de luchtreiniger draait."
+    },
+    "refresh_after_command_failed": {
+      "message": "Kan de gegevens na de opdracht niet vernieuwen."
+    },
+    "refresh_after_command_failed_error": {
+      "message": "Kan de gegevens na de opdracht niet vernieuwen: {error}"
+    },
+    "swing_not_supported": {
+      "message": "Dit apparaat ondersteunt geen verticaal zwenken."
+    },
+    "swing_position_not_allowed": {
+      "message": "Zwenkpositie {position} is niet toegestaan (toegestaan: {allowed})."
+    },
+    "speed_not_supported": {
+      "message": "Deze luchtreiniger werkt met vaste modi en heeft geen ventilatorsnelheid. Kies een vooraf ingestelde modus in plaats van een percentage."
+    },
+    "vacation_dates_read_only": {
+      "message": "De vakantiedata kunnen alleen worden gewijzigd met de experimentele optie ingeschakeld."
+    },
+    "sterilization_time_read_only": {
+      "message": "Het tijdstip van de sterilisatie kan alleen worden gewijzigd met de experimentele optie ingeschakeld."
+    },
+    "hpwh_write_not_supported": {
+      "message": "Deze boiler accepteert deze instelling niet vanuit Home Assistant: de serie of het opdrachtschema wordt niet ondersteund."
+    },
+    "hpwh_vacation_dates_order": {
+      "message": "De vakantie moet eindigen na de dag waarop ze begint."
+    },
+    "hpwh_sterilization_unreadable": {
+      "message": "De huidige sterilisatie-instellingen kunnen niet worden gelezen en dus niet ongewijzigd worden teruggestuurd: probeer het opnieuw na de volgende update."
+    },
+    "hpwh_eco_first": {
+      "message": "Zet de boiler eerst op Eco."
+    },
+    "hpwh_eco_days_invalid": {
+      "message": "Kies bij verschillende tijdvakken per dag een of meer opeenvolgende dagen, van maandag tot zondag."
+    },
+    "hpwh_eco_different_only": {
+      "message": "Dagen en andere tijdvakken gelden alleen voor het schema different."
+    },
+    "hpwh_eco_window_invalid": {
+      "message": "Tijdvak {window} is ongeldig: schrijf HH:MM-HH:MM, minuten 00, 15, 30 of 45, met het einde na het begin en zonder overlap met een ander tijdvak."
+    },
+    "hpwh_eco_too_many_windows": {
+      "message": "Maximaal 3 tijdvakken per set."
+    },
+    "hpwh_eco_step_not_applied": {
+      "message": "De boiler heeft stap {step} van {steps} van de eco-tijdvakken niet toegepast; de volgende stappen zijn niet verzonden."
+    }
+  },
+  "issues": {
+    "inventory_changed": {
+      "title": "De apparaten van je hOn-account zijn gewijzigd",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Integratie herladen",
+            "description": "Sinds deze integratie voor het laatst is geladen, is de apparatenlijst van je hOn-account gewijzigd: {added} toegevoegd, {removed} verwijderd, {updated} met nieuwe firmware of serie.\n\nVerstuur om de integratie te herladen en de wijziging over te nemen. Tot die tijd worden apparaten die uit het account zijn verwijderd niet meer gelezen en als niet beschikbaar weergegeven. Deze melding verdwijnt ook vanzelf als de lijst weer wordt zoals ze was."
+          }
+        }
+      }
+    },
+    "ref_program_select_replaced": {
+      "title": "De programmakeuzelijst van de koelkast is vervangen",
+      "description": "De enkele programmakeuzelijst van je koelkast (`select.…_ref_program`) is verwijderd, omdat het apparaat zo niet werkt: Supercool, Supervries, Auto-set en Vakantie zijn vier onafhankelijke instellingen die tegelijk actief kunnen zijn, en het uitschakelen van een ervan schakelde tot nu toe de andere drie mee uit.\n\nHet zijn nu vier schakelaars. De My Zone-lade heeft een eigen moduskeuze, en elke gedownloade voorinstelling heeft een knop die haar verzendt.\n\n**Elke automatisering of elk script dat `select.select_option` aanriep op de oude entiteit, moet worden bijgewerkt.** Er komt geen foutmelding: Home Assistant beantwoordt een aanroep naar een entiteit die niet meer bestaat met een waarschuwing in het log en een geslaagde dienstaanroep, dus de automatisering blijft draaien en doet niets.\n\nSluit deze melding zodra je het hebt gecontroleerd."
+    }
+  }
+}

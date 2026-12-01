@@ -41,6 +41,7 @@ from .const import (
     CONF_ENABLE_EXPERIMENTAL,
     CONF_ENABLE_MQTT_DEBUG,
     DOMAIN,
+    INVENTORY_ISSUE_PREFIX,
     PLATFORMS,
     SCAN_INTERVAL,
     SERVICE_REFRESH,
@@ -408,7 +409,9 @@ def _setup_failure_record(client) -> dict:
 
 
 @callback
-def _persist_refresh_token(hass: HomeAssistant, entry: ConfigEntry, hon_client) -> None:
+def _persist_refresh_token(
+    hass: HomeAssistant, entry: ConfigEntry, hon_client, token: str | None = None
+) -> None:
     """Copy a rotated refresh token into entry.data, once, only on a real change.
 
     Single source of truth for the write rule, used by BOTH the initial setup and the
@@ -416,14 +419,34 @@ def _persist_refresh_token(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
     background `_async_reauth()`) still reaches `entry.data` and survives a restart -- not
     just the first login. The non-empty AND changed guard reads `entry.data` live each
     call, so it never wipes a good token and never writes on an unchanged poll (no entry
-    churn). HA-loop only (`@callback`). NEVER logs the token value."""
-    new_token = hon_client.refresh_token
+    churn). HA-loop only (`@callback`). NEVER logs the token value.
+
+    `token` overrides the live one: a failed setup passes the client's seed, since the
+    session that renewed the token is closed by then (C1-1)."""
+    new_token = hon_client.refresh_token if token is None else token
     stored = entry.data.get("refresh_token", "")
     if new_token and new_token != stored:
         _LOGGER.debug("Persisting rotated refresh token")
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, "refresh_token": new_token}
         )
+
+
+@callback
+def _persist_refresh_token_after_failure(
+    hass: HomeAssistant, entry: ConfigEntry, hon_client
+) -> None:
+    """Keep a token renewed by a setup that then failed (owner's decision of
+    2026-12-01, C1-1): saved only after a successful setup or poll before, so a renewal
+    that rotated the token was lost with the failure and the next attempt started from
+    a consumed one. Only on a real change, as `_persist_refresh_token`. Never raises:
+    the setup's own error is what must reach Home Assistant."""
+    try:
+        _persist_refresh_token(
+            hass, entry, hon_client, getattr(hon_client, "refresh_token_seed", "") or ""
+        )
+    except Exception:  # noqa: BLE001 - the setup error comes first
+        _LOGGER.debug("Setup debug: could not keep the refresh token", exc_info=True)
 
 
 def _raise_setup_error(err: Exception) -> NoReturn:
@@ -760,15 +783,16 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
     setup was built from; a change seen on two reads in a row raises the notice
     (appliances added, removed, or with a new firmware or series), a list back to the
     setup's one clears it, and so does the reload the notice asks for, since every
-    setup starts by deleting it. `is_fixable=False`: the reload is the user's call, a
-    reload loop is not possible. The notice carries counts only, no identity.
+    setup starts by deleting it. Fixable (C2-2): its flow (repairs.py) reloads the entry
+    after a confirmation, so the reload stays the user's call and no reload loop is
+    possible. The notice carries counts only, no identity; its data the entry id.
     """
     from homeassistant.helpers import issue_registry as ir
     from homeassistant.helpers.event import async_track_time_interval
 
     from .client.inventory import InventoryWatch
 
-    issue_id = f"inventory_changed_{entry.entry_id}"
+    issue_id = f"{INVENTORY_ISSUE_PREFIX}{entry.entry_id}"
     try:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
     except Exception:  # noqa: BLE001 - a notice must never cost a setup
@@ -791,6 +815,11 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
         changes = watch.observe(current)
         if changes is None:
             return
+        # C2-3: an appliance the confirmed list no longer holds is not polled any more
+        # (an empty set, the list back to the setup's, polls them again).
+        retire = getattr(hon_client, "retire_appliances", None)
+        if callable(retire):
+            retire(watch.removed)
         if not changes:
             ir.async_delete_issue(hass, DOMAIN, issue_id)
             return
@@ -799,7 +828,8 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
             hass,
             DOMAIN,
             issue_id,
-            is_fixable=False,
+            is_fixable=True,
+            data={"entry_id": entry.entry_id},
             severity=ir.IssueSeverity.WARNING,
             translation_key="inventory_changed",
             translation_placeholders={key: str(value) for key, value in changes.items()},
@@ -1133,6 +1163,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # ConfigEntryAuthFailed -> the reauth flow, which CAN prompt for the OTP.
         _LOGGER.error("Unable to connect to hOn: %s", err)
         await _async_close_client(hon_client)
+        _persist_refresh_token_after_failure(hass, entry, hon_client)
         _raise_setup_error(err)
 
     # Persist a rotated refresh token so the next restart keeps skipping the full login
@@ -1257,6 +1288,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 coordinator.last_update_success = True
                 coordinator.async_update_listeners()
 
+        # The read after a command publishes the same way (B7-3, base_entity.py).
+        coordinator.publish_snapshot = _publish_realtime
+
         def _on_realtime_push(_arg) -> None:
             # Runs on the awscrt thread; must never let an exception reach it.
             try:
@@ -1349,6 +1383,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 except Exception as err:
                     _LOGGER.warning("Error unloading platforms after failed setup: %s", err)
         _store_setup_failure(hass, entry, hon_client)
+        _persist_refresh_token_after_failure(hass, entry, hon_client)
         await _async_close_client(hon_client)
         raise
 

@@ -516,8 +516,8 @@ class NativeHon:
                     await appliance.load_attributes()
                 # load_statistics() is NOT called here on purpose (issue #76): it is 2
                 # more sequential round-trips per appliance, and the first coordinator
-                # refresh -- which runs BEFORE any platform is forwarded -- redoes them
-                # unconditionally (hon_client._update_appliance_sync). Loading them at
+                # refresh -- which runs BEFORE any platform is forwarded -- reads them,
+                # never read yet (hon_client._update_appliance_sync). Loading them at
                 # setup only spends them twice, inside the budget we are trying to fit.
         except self._APPLIANCE_BUILD_ERRORS as error:
             # LOAD failure: the appliance object EXISTS but its data is partial. Keep

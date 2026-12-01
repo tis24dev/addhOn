@@ -5836,7 +5836,9 @@ class EntitySourceDriftGuardTest(unittest.TestCase):
             # `powderDetergentDose`, on WM and on WD.
             # 655 with the dryer's water tank full binary: one read name, `message`,
             # on TD.
-            655,
+            # 664 with the wine cellar's programme select, one row per zone: the
+            # zone's programme code read, and its code and temperature written, on WC.
+            664,
             seen,
             f"the sweep changed to {seen} names; re-measure and update this number "
             f"deliberately, naming what joined or left it",
@@ -5850,7 +5852,8 @@ class EntitySourceDriftGuardTest(unittest.TestCase):
                 "AC": {"binary_sensor", "climate", "select", "sensor", "switch"},
                 "WD": {"binary_sensor", "button", "number", "select", "sensor", "switch"},
                 "AP": {"binary_sensor", "fan", "number", "select", "sensor", "switch"},
-                "WC": {"binary_sensor", "number", "sensor", "switch"},
+                # `select` joined with the wine cellar's programme select per zone.
+                "WC": {"binary_sensor", "number", "select", "sensor", "switch"},
                 "OV": {"binary_sensor", "number", "sensor"},
                 # The hood gained its fan, light/timer switches and delay number
                 # in 5.18.0 (#83); before that it was read-only like the oven.

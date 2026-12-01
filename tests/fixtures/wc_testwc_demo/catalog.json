@@ -1,0 +1,269 @@
+{
+  "_comment": "Written for these tests, NOT a real appliance and not a copy of any catalogue. A minimal two-zone wine-cellar catalogue in the raw hOn node shape, reduced to what the real transport parser and engine loader need (a model with its name and type, and each command node's `description` and `protocolType`, which the loader requires) and what tests/test_wine_cellar.py reads. The VALUES are taken from the demo wine cellar of the hOn app 2.30.7 (model testWC, apk2 decomp.txt line 3235732): settings tempSel/tempSelZ2 5..20 step 0.1; SPARKLING prCode 3, 5..8 default 8; WHITE prCode 2, 9..12 default 12; RED prCode 1, 13..20 default 16; presets IOT_WHISKY prCode 1 fixed 17 and IOT_ROSE prCode 3 fixed 6; programFamily dashboard on the standard programmes and download on the presets.",
+  "commands": {
+    "applianceModel": {
+      "name": "testWC",
+      "applianceTypeName": "WC"
+    },
+    "settings": {
+      "setParameters": {
+        "description": "",
+        "protocolType": "MQTT",
+        "parameters": {
+          "lightStatus": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "0",
+            "minimumValue": "0",
+            "maximumValue": "1",
+            "incrementValue": "1"
+          },
+          "tempSel": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "5",
+            "minimumValue": "5",
+            "maximumValue": "20",
+            "incrementValue": "0.1"
+          },
+          "tempSelZ2": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "5",
+            "minimumValue": "5",
+            "maximumValue": "20",
+            "incrementValue": "0.1"
+          }
+        }
+      }
+    },
+    "startProgram": {
+      "PROGRAMS.WC.SPARKLING": {
+        "description": "",
+        "protocolType": "MQTT",
+        "parameters": {
+          "prCode": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "3"
+          },
+          "prCodeZ2": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "3"
+          },
+          "tempSel": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "8",
+            "minimumValue": "5",
+            "maximumValue": "8",
+            "incrementValue": "1"
+          },
+          "tempSelZ2": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "8",
+            "minimumValue": "5",
+            "maximumValue": "8",
+            "incrementValue": "1"
+          }
+        },
+        "ancillaryParameters": {
+          "programFamily": {
+            "category": "cluster",
+            "typology": "enum",
+            "mandatory": 0,
+            "enumValues": [
+              "dashboard"
+            ],
+            "defaultValue": "[dashboard]"
+          }
+        }
+      },
+      "PROGRAMS.WC.WHITE": {
+        "description": "",
+        "protocolType": "MQTT",
+        "parameters": {
+          "prCode": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "2"
+          },
+          "prCodeZ2": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "2"
+          },
+          "tempSel": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "12",
+            "minimumValue": "9",
+            "maximumValue": "12",
+            "incrementValue": "1"
+          },
+          "tempSelZ2": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "12",
+            "minimumValue": "9",
+            "maximumValue": "12",
+            "incrementValue": "1"
+          }
+        },
+        "ancillaryParameters": {
+          "programFamily": {
+            "category": "cluster",
+            "typology": "enum",
+            "mandatory": 0,
+            "enumValues": [
+              "dashboard"
+            ],
+            "defaultValue": "[dashboard]"
+          }
+        }
+      },
+      "PROGRAMS.WC.RED": {
+        "description": "",
+        "protocolType": "MQTT",
+        "parameters": {
+          "prCode": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "1"
+          },
+          "prCodeZ2": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "1"
+          },
+          "tempSel": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "16",
+            "minimumValue": "13",
+            "maximumValue": "20",
+            "incrementValue": "1"
+          },
+          "tempSelZ2": {
+            "category": "command",
+            "typology": "range",
+            "mandatory": 0,
+            "defaultValue": "16",
+            "minimumValue": "13",
+            "maximumValue": "20",
+            "incrementValue": "1"
+          }
+        },
+        "ancillaryParameters": {
+          "programFamily": {
+            "category": "cluster",
+            "typology": "enum",
+            "mandatory": 0,
+            "enumValues": [
+              "dashboard"
+            ],
+            "defaultValue": "[dashboard]"
+          }
+        }
+      },
+      "PROGRAMS.WC.IOT_WHISKY": {
+        "description": "",
+        "protocolType": "MQTT",
+        "parameters": {
+          "prCode": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "1"
+          },
+          "prCodeZ2": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "1"
+          },
+          "tempSel": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "17"
+          },
+          "tempSelZ2": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "17"
+          }
+        },
+        "ancillaryParameters": {
+          "programFamily": {
+            "category": "cluster",
+            "typology": "enum",
+            "mandatory": 0,
+            "enumValues": [
+              "download"
+            ],
+            "defaultValue": "[download]"
+          }
+        }
+      },
+      "PROGRAMS.WC.IOT_ROSE": {
+        "description": "",
+        "protocolType": "MQTT",
+        "parameters": {
+          "prCode": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "3"
+          },
+          "prCodeZ2": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "3"
+          },
+          "tempSel": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "6"
+          },
+          "tempSelZ2": {
+            "category": "command",
+            "typology": "fixed",
+            "mandatory": 0,
+            "fixedValue": "6"
+          }
+        },
+        "ancillaryParameters": {
+          "programFamily": {
+            "category": "cluster",
+            "typology": "enum",
+            "mandatory": 0,
+            "enumValues": [
+              "download"
+            ],
+            "defaultValue": "[download]"
+          }
+        }
+      }
+    }
+  }
+}

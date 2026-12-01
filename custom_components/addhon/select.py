@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 """Haier hOn select: washer programs, writable program options, AC louvres,
-purifier aroma and panel light, and the induction hob's intake limit."""
+purifier aroma and panel light, the induction hob's intake limit, and the wine
+cellar's programme per zone."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -49,6 +50,7 @@ from .const import (
     APPLIANCE_PROGRAM_GROUP,
     APPLIANCE_REF,
     APPLIANCE_TD,
+    APPLIANCE_WC,
     APPLIANCE_WD,
     APPLIANCE_WM,
     DIRTY_LEVEL_LABELS,
@@ -76,6 +78,7 @@ from .hpwh import code as _hpwh_code
 from .hon_commands import (
     async_send_command,
     command_param,
+    find_settings_param,
     get_command,
     param_range,
 )
@@ -102,6 +105,16 @@ from .ref_programs import (
     my_zone_code_for_value,
     my_zone_codes,
     residual_codes,
+)
+from .wine_cellar import (
+    WINE_LAST_PROGRAM_STORE,
+    WINE_ZONES,
+    WineProgram,
+    WineZone,
+    async_send_zone_program,
+    remember_zone_program,
+    zone_programs,
+    zone_state,
 )
 
 # Air purifier aroma: the state attribute and the two custom-timing parameters.
@@ -606,6 +619,43 @@ async def async_setup_entry(
                     "Select debug: no AC fan-direction selects for id=%s type=%s",
                     redact_id(appliance_id),
                     app_type,
+                )
+            continue
+        if app_type == APPLIANCE_WC:
+            # One programme select per zone, as the app's programme screen has one
+            # list per zone (`useSetPrograms`, apk2 decomp.txt:2977911-2979690). Gated
+            # on the catalogue's programmes for the zone AND on the zone's setpoint in
+            # `settings`, the same gate as its temperature number, so a zone never gets
+            # one control without the other.
+            for zone in WINE_ZONES:
+                programs = zone_programs(appliance, zone)
+                if not programs:
+                    _LOGGER.debug(
+                        "Select debug: no wine programme select for zone %d id=%s; "
+                        "no startProgram programme declares %s and %s",
+                        zone.number,
+                        redact_id(appliance_id),
+                        zone.code_param,
+                        zone.temp_param,
+                    )
+                    continue
+                if find_settings_param(appliance, zone.temp_param) is None:
+                    _LOGGER.debug(
+                        "Select debug: no wine programme select for zone %d id=%s; "
+                        "settings does not declare %s",
+                        zone.number,
+                        redact_id(appliance_id),
+                        zone.temp_param,
+                    )
+                    continue
+                entities.append(
+                    HonWineProgramSelect(coordinator, appliance_id, zone, programs, client)
+                )
+                _LOGGER.info(
+                    "Added wine programme select: zone=%d id=%s programmes=%s",
+                    zone.number,
+                    redact_id(appliance_id),
+                    [program.code for program in programs],
                 )
             continue
         if app_type not in APPLIANCE_PROGRAM_GROUP:
@@ -1580,6 +1630,125 @@ class HonRefMyZoneSelect(HonBaseEntity, SelectEntity):
         await self._async_request_command_refresh()
 
 
+class HonWineProgramSelect(HonBaseEntity, SelectEntity):
+    """The programme a wine cellar zone runs, writable (decision 5 of 2026-12-01).
+
+    Options are every programme of the zone's `startProgram` catalogue, the standard
+    ones and the `IOT` presets alike, in catalogue order and named as the program
+    select names them (`program_labels`). Choosing one sends it at once, as the app's
+    programme screen does: `startProgram` of that programme for this zone only, at its
+    default temperature, which is the fixed one on a preset
+    (`wine_cellar.async_send_zone_program`).
+
+    The state is the last programme Home Assistant sent to the zone, as long as the
+    shadow's code (`prCode`, `prCodeZ2`) stays that programme's, as the app shows its
+    own `lastPrograms`; otherwise the standard programme of the shadow's code, which
+    is what the app shows when it has no record of its own (`wine_cellar.zone_state`).
+    The shadow carries the code alone and the catalogue shares a code between a
+    standard programme and presets, so a preset started elsewhere reads as the
+    standard programme with its code.
+    """
+
+    _attr_icon = "mdi:glass-wine"
+
+    @staticmethod
+    def key_for(zone: WineZone) -> str:
+        """unique_id suffix and translation key of a zone's select.
+
+        Zone 1 bare, like its `target_temp` number; the others suffixed like theirs.
+        """
+        return "wine_program" if zone.number == 1 else f"wine_program_zone{zone.number}"
+
+    def __init__(
+        self,
+        coordinator,
+        appliance_id: str,
+        zone: WineZone,
+        programs: list[WineProgram],
+        client=None,
+    ) -> None:
+        super().__init__(coordinator, appliance_id, client)
+        self._zone = zone
+        key = self.key_for(zone)
+        self._attr_unique_id = f"{appliance_id}_{key}"
+        self._attr_translation_key = key
+        # Frozen at construction, like every programme select: in HA the options are
+        # part of the state, and an automation must keep working across a refresh.
+        self._programs = {program.code: program for program in programs}
+        labels = for_coordinator(coordinator).apply(
+            APPLIANCE_WC, {program.code: program.code for program in programs}
+        )
+        self._program_display = disambiguate_labels(labels)
+        self._program_reverse = {
+            display: code for code, display in self._program_display.items()
+        }
+        self._attr_options = list(self._program_display.values())
+        _LOGGER.debug(
+            "Select debug: init wine programme '%s' id=%s zone=%d options=%s",
+            redact_id(self._attr_unique_id, appliance_id),
+            redact_id(appliance_id),
+            zone.number,
+            self._attr_options,
+        )
+
+    @property
+    def current_option(self) -> str | None:
+        program = zone_state(
+            list(self._programs.values()),
+            self._get_attr(self._zone.code_param),
+            self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+            self._appliance_id,
+            self._zone,
+        )
+        if program is None:
+            return None
+        return self._program_display.get(program.code)
+
+    async def async_select_option(self, option: str) -> None:
+        code = self._program_reverse.get(option)
+        program = self._programs.get(code) if code is not None else None
+        if program is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="program_not_found",
+                translation_placeholders={"program": option},
+            )
+        try:
+            _LOGGER.info(
+                "Select: wine programme '%s' zone %d at %d -> startProgram id=%s",
+                program.code,
+                self._zone.number,
+                program.default,
+                redact_id(self._appliance_id),
+            )
+            await async_send_zone_program(
+                self.hass,
+                self._hon_client,
+                self._appliance,
+                self._zone,
+                program,
+                program.default,
+            )
+            remember_zone_program(
+                self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+                self._appliance_id,
+                self._zone,
+                program,
+            )
+        except HomeAssistantError:
+            raise
+        except Exception as err:
+            _LOGGER.error(
+                "Select: wine programme '%s' error: %s", program.code, err, exc_info=True
+            )
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_error",
+                translation_placeholders={"error": str(err)},
+            ) from err
+        await self._async_request_command_refresh()
+
+
 class HonAcDirectionSelect(HonBaseEntity, SelectEntity):
     """Manual fan-direction (louver position) select for air conditioners (#37).
 
@@ -1713,8 +1882,8 @@ class HonHobPowerLimitSelect(HonBaseEntity, SelectEntity):
     NOT gated on `remoteCtrValid`. The reporting hob has it at 0 and its writes may
     well be refused, but this integration's policy is to let a refusal surface as
     the dispatcher's localized `command_rejected` rather than to hide a control on
-    a flag no other writable entity consults. Changing that is a decision for every
-    writable entity at once, not for this one.
+    a flag only the program Start consults (remote_control.py, user decision of
+    2026-12-01, which leaves this limit free).
     """
 
     _attr_translation_key = "power_limit"

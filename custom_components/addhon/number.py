@@ -102,6 +102,19 @@ from .ref_programs import (
     active_mode_codes,
     my_zone_codes,
 )
+from .wine_cellar import (
+    WINE_LAST_PROGRAM_STORE,
+    WineProgram,
+    WineZone,
+    accepted_ranges,
+    async_send_zone_program,
+    program_for_target,
+    remember_zone_program,
+    whole_degrees,
+    zone_for_param,
+    zone_programs,
+    zone_state,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -124,6 +137,13 @@ class HonNumberEntityDescription(NumberEntityDescription):
       the 0 the schema loaded, and a full-group send resets the hood's clock on every
       write. The flag is a bool and carries no command name because the command is
       already resolved per instance by `find_settings_param`.
+    - `whole_degrees` = read, step and write in whole degrees, as the hOn app does for
+      a wine cellar zone (`wine_cellar.whole_degrees`). The bounds stay the live
+      parameter's own; only the reading, the step and the value sent are whole. A
+      setpoint the device declares as an enum keeps its own set.
+    - `wine_zone` = a wine cellar zone setpoint, written by starting a programme for
+      the zone as the hOn app does (`wine_cellar`), where the catalogue has one; a
+      cellar without programmes keeps the `settings` write.
     """
 
     param: str
@@ -131,6 +151,8 @@ class HonNumberEntityDescription(NumberEntityDescription):
     fallback_max: float = 100.0
     fallback_step: float = 1.0
     sparse: bool = False
+    whole_degrees: bool = False
+    wine_zone: bool = False
 
 
 def _temp(
@@ -138,6 +160,8 @@ def _temp(
     param: str,
     translation_key=None,
     mode: NumberMode = NumberMode.BOX,
+    whole_degrees: bool = False,
+    wine_zone: bool = False,
 ) -> HonNumberEntityDescription:
     """Temperature setpoint (C).
 
@@ -156,6 +180,8 @@ def _temp(
         native_unit_of_measurement=UnitOfTemperature.CELSIUS,
         mode=mode,
         icon="mdi:thermometer",
+        whole_degrees=whole_degrees,
+        wine_zone=wine_zone,
     )
 
 
@@ -180,9 +206,9 @@ def _temp(
 # widest is the Switch Zone -18..+5, 23 steps), so AUTO buys an escape hatch that never
 # fires and pays for it with the guarantee.
 #
-# The scope stops at this table: the wine cooler's `tempSel` is 5..20 step 0.1
-# (decomp.txt:3495741), 151 notches a tenth of a degree apart that no cursor can aim
-# at, and nobody has asked for the oven's 50..280 step 5 to change shape.
+# The scope stops at this table: the wine cooler's `tempSel` is declared 5..20 step 0.1
+# (decomp.txt:3495741), and nobody has asked for the oven's 50..280 step 5 to change
+# shape. The wine cooler is stepped in whole degrees instead (see `_WINE_NUMBERS`).
 _COOLING_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
     _temp("target_temp_zone1", "tempSelZ1", mode=NumberMode.SLIDER),
     _temp("target_temp_zone2", "tempSelZ2", mode=NumberMode.SLIDER),
@@ -192,11 +218,16 @@ _COOLING_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
     _temp("target_temp_lower", "tempSelLZ", mode=NumberMode.SLIDER),
 )
 
-# Wine cellar (WC): per-zone target + generic (S7).
+# Wine cellar (WC): per-zone target + generic (S7). WHOLE DEGREES, as the hOn app: it
+# shows a zone through `convertReadWCTemp` (`Math.round`, decomp.txt:2086362) and steps
+# it by 1 (decomp.txt:2979476-2979560), while the cellar's `settings` declares the
+# range in tenths. The bounds stay the live parameter's own. The WRITE starts a
+# programme for the zone, as the app's does (`wine_cellar`); gated on the `settings`
+# parameter like every setpoint, so the entities and their unique_ids do not move.
 _WINE_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
-    _temp("target_temp", "tempSel"),
-    _temp("target_temp_zone2", "tempSelZ2"),
-    _temp("target_temp_zone3", "tempSelZ3"),
+    _temp("target_temp", "tempSel", whole_degrees=True, wine_zone=True),
+    _temp("target_temp_zone2", "tempSelZ2", whole_degrees=True, wine_zone=True),
+    _temp("target_temp_zone3", "tempSelZ3", whole_degrees=True, wine_zone=True),
 )
 
 # Oven (OV): cavity target (S7). Oven-appropriate fallback range (50-280 C step 5,
@@ -659,6 +690,9 @@ class HonNumber(HonBaseEntity, NumberEntity):
         self._enum_set = enum_set
         self._attr_translation_key = description.translation_key or description.key
         self._attr_unique_id = f"{appliance_id}_{description.key}"
+        # Whole degrees only over a RANGE: an enum setpoint is a set the device
+        # published, and rounding could step off it.
+        self._whole_degrees = description.whole_degrees and enum_set is None
         # Range snapshot used as fallback; the live bounds are re-read from the
         # parameter on each access (the engine rules can change them at runtime). For an
         # enum the "range" is derived from the discrete set (min/max + a tiling step),
@@ -706,6 +740,8 @@ class HonNumber(HonBaseEntity, NumberEntity):
 
     @property
     def native_step(self) -> float:
+        if self._whole_degrees:
+            return 1.0
         return self._live_range[2]
 
     @property
@@ -713,6 +749,15 @@ class HonNumber(HonBaseEntity, NumberEntity):
         raw = self._get_attr(self.entity_description.param)
         if raw is None:
             return None
+        if self._whole_degrees:
+            whole = whole_degrees(raw)
+            if whole is None:
+                _LOGGER.debug(
+                    "Number debug: native_value not numeric for %s raw=%r",
+                    self.entity_description.param, raw,
+                )
+                return None
+            return float(whole)
         try:
             return float(raw)
         except (ValueError, TypeError):
@@ -851,13 +896,36 @@ class HonNumber(HonBaseEntity, NumberEntity):
             # Snap to the canonical member so the serialize below emits the exact enum
             # string ("2", "10.5"), not the drifted "2.0000001" the cloud would reject.
             value = snapped
+        if self._whole_degrees:
+            # A whole degree, as the app sends it: its control steps by 1, so a value
+            # with a fraction (a service call, an automation) goes out rounded.
+            value = float(whole_degrees(value))
         # ALWAYS send a string: the client's str_to_float does `int(string)` and catches
         # only ValueError, so a fractional float (5.5) would be truncated to 5
         # WITHOUT error. The string "5.5" instead stays 5.5 and the range setter
         # validates the step (rejects off-grid values). Integer -> clean "4" (no "4.0").
         send_value = str(int(value)) if float(value).is_integer() else str(value)
         param = self.entity_description.param
+        wine_zone = (
+            zone_for_param(param)
+            if self.entity_description.wine_zone and self._enum_set is None
+            else None
+        )
+        wine_programs = zone_programs(appliance, wine_zone) if wine_zone else []
+        if wine_zone is not None and not wine_programs:
+            _LOGGER.debug(
+                "Number debug: wine cellar id=%s has no startProgram programme for "
+                "zone %d; %s goes through %s as before",
+                redact_id(self._appliance_id),
+                wine_zone.number,
+                param,
+                self._command_name,
+            )
         try:
+            if wine_programs:
+                await self._async_set_wine_zone(wine_zone, wine_programs, int(value))
+                await self._async_request_command_refresh()
+                return
             _LOGGER.debug(
                 "Number debug: set %s=%s (cmd=%s sparse=%s) id=%s",
                 param, send_value, self._command_name,
@@ -893,6 +961,56 @@ class HonNumber(HonBaseEntity, NumberEntity):
                 translation_key="command_error",
                 translation_placeholders={"error": str(err)},
             ) from err
+
+    async def _async_set_wine_zone(
+        self, zone: WineZone, programs: list[WineProgram], temperature: int
+    ) -> None:
+        """Set a wine cellar zone by starting a programme for it, as the app does.
+
+        The running programme when its bounds hold the target, else the first standard
+        one that does (`wine_cellar.program_for_target`). A target no programme
+        accepts is refused here, before anything is sent: the app would send it with
+        the running programme, which the cellar does not apply, and the shadow would
+        then show a temperature the cellar is not keeping.
+        """
+        # The running programme as the zone's select shows it: the last one sent from
+        # HA while the shadow's code is still its own (a preset sharing its code with a
+        # standard programme stays the preset), else the shadow's (`zone_state`).
+        current = zone_state(
+            programs,
+            self._get_attr(zone.code_param),
+            self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+            self._appliance_id,
+            zone,
+        )
+        program = program_for_target(programs, current, temperature)
+        if program is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="wine_temperature_no_program",
+                translation_placeholders={
+                    "value": str(temperature),
+                    "allowed": accepted_ranges(programs),
+                },
+            )
+        _LOGGER.debug(
+            "Number debug: wine cellar id=%s zone %d -> %s at %d (running %s)",
+            redact_id(self._appliance_id),
+            zone.number,
+            program.code,
+            temperature,
+            current.code if current is not None else None,
+        )
+        await async_send_zone_program(
+            self.hass, self._hon_client, self._appliance, zone, program, temperature
+        )
+        # The zone's programme select shows the last programme sent from HA.
+        remember_zone_program(
+            self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+            self._appliance_id,
+            zone,
+            program,
+        )
 
 
 class HonAirPurifierTimeNumber(HonBaseEntity, NumberEntity):

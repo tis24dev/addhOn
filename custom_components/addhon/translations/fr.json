@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connectez-vous avec votre compte hOn",
-        "description": "Saisissez vos identifiants de l'application Haier hOn. Le même email et mot de passe que vous utilisez sur l'application mobile.\n\n⚠️ Cette intégration est non officielle et utilise l'API hOn sans autorisation de Haier.",
+        "description": "Saisissez vos identifiants de l'application Haier hOn. Le même email et mot de passe que vous utilisez sur l'application mobile.\n\nCette intégration est non officielle et utilise l'API hOn sans autorisation de Haier.",
         "data": {
           "email": "Email",
           "password": "Mot de passe",
@@ -1215,6 +1215,15 @@
           "fruit_and_veg": "Fruits et légumes"
         }
       },
+      "wine_program": {
+        "name": "Programme"
+      },
+      "wine_program_zone2": {
+        "name": "Programme zone 2"
+      },
+      "wine_program_zone3": {
+        "name": "Programme zone 3"
+      },
       "spin_speed": {
         "name": "Vitesse d'essorage"
       },
@@ -1481,11 +1490,20 @@
     "invalid_setpoint": {
       "message": "La valeur {value} n'est pas autorisée (autorisées : {allowed})."
     },
+    "wine_temperature_no_program": {
+      "message": "Aucun programme de cette zone n'accepte {value} °C (acceptées : {allowed}). Rien n'a été envoyé."
+    },
     "program_not_found": {
       "message": "Le programme \"{program}\" n'a pas été trouvé."
     },
     "program_not_supported": {
       "message": "Le programme \"{program}\" n'est pas pris en charge par cet appareil."
+    },
+    "remote_control_off": {
+      "message": "Le contrôle à distance est désactivé sur l'appareil : activez-le depuis le panneau de l'appareil pour lancer un programme depuis Home Assistant."
+    },
+    "hvac_mode_not_supported": {
+      "message": "Le mode \"{mode}\" n'est pas pris en charge par cet appareil."
     },
     "setpoint_cleared_modes": {
       "message": "L'appareil choisissait cette température, les modes actifs ont donc été désactivés. Définissez à nouveau la température."
@@ -1548,7 +1566,14 @@
   "issues": {
     "inventory_changed": {
       "title": "Les appareils de votre compte hOn ont changé",
-      "description": "Depuis le dernier chargement de l'intégration, la liste des appareils de votre compte hOn a changé : {added} ajoutés, {removed} retirés, {updated} avec un nouveau firmware ou une nouvelle série.\n\nRechargez l'intégration (Paramètres > Appareils et services > Haier hOn > Recharger) pour prendre en compte le changement. Cet avis disparaît de lui-même après le rechargement, ou si la liste redevient comme avant."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Recharger l'intégration",
+            "description": "Depuis le dernier chargement de l'intégration, la liste des appareils de votre compte hOn a changé : {added} ajoutés, {removed} retirés, {updated} avec un nouveau firmware ou une nouvelle série.\n\nValidez pour recharger l'intégration et prendre en compte le changement. D'ici là, les appareils retirés du compte ne sont plus interrogés et apparaissent indisponibles. Cet avis disparaît aussi de lui-même si la liste redevient comme avant."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "La liste déroulante des programmes du réfrigérateur a été remplacée",

@@ -452,6 +452,8 @@ class CallSiteTableIsCompleteTest(unittest.TestCase):
         "probe_wine_cellar_sync": "budget.CELLAR_PROBE",
         # One GET of `config/v1/troubleshooting` when an error code appears.
         "troubleshooting_sync": "budget.TROUBLESHOOTING",
+        # One GET of the context of the appliance a command went to, per zone clone (B7-3).
+        "refresh_after_command_sync": "budget.COMMAND_REFRESH",
         "dispatch_patch_sync": "budget.COMMAND",
         "command_catalog_cache_snapshot": "budget.CLOSE",
         "command_catalog_census": "budget.CLOSE",
@@ -524,6 +526,8 @@ class BudgetedScopeTableIsCompleteTest(unittest.TestCase):
         "hon_client.py": {
             # The first-poll rehydration, under the same pair `_build_appliance` opens.
             "_do_update": ["budget.APPLIANCE_ONE"],
+            # The context read after a command (B7-3).
+            "_read": ["budget.CYCLE_READ"],
         },
     }
 

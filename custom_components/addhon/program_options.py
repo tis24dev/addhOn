@@ -731,9 +731,9 @@ class HonProgramOptionEntity(HonBaseEntity):
     Read = pending (the buffered, not-yet-started choice) else the live device value.
     Write = to the coordinator pending-options store ONLY (no send); the real send happens
     in button.py on "Start program". ``available`` is the base connection+present check with
-    NO ``remoteCtrValid`` gate (consistent with start/pause: a refused write surfaces as a
-    command_error, the control is not hidden). Subclasses pass the hOn ``param_name`` they
-    buffer/read up to ``__init__``."""
+    NO ``remoteCtrValid`` gate: an option is only buffered, and the "0" refusal belongs to
+    the Start itself (remote_control.py); the control is never hidden. Subclasses pass the
+    hOn ``param_name`` they buffer/read up to ``__init__``."""
 
     def __init__(self, coordinator, appliance_id: str, param_name: str, client=None) -> None:
         super().__init__(coordinator, appliance_id, client)

@@ -391,6 +391,10 @@ class NativeMqttClient:
         edge = edge_of(before) if callable(edge_of) else None
         if edge is None:
             return
+        if edge == "end" and callable(ask := getattr(appliance, "ask_statistics", None)):
+            # The counters move at the end of a cycle: the next poll reads them
+            # instead of waiting for their 10-minute turn (B7-1).
+            ask()
         with self._reads_lock:
             self._schedule_cycle_read(appliance, edge)
 

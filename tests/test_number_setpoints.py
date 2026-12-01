@@ -366,7 +366,7 @@ class NumberSetpointTest(unittest.TestCase):
         commands = {"settings": RecordingCommand({"tempSel": RangeParam(10, 5, 20, 0.5)})}
         app = FakeAppliance(commands)
         client = FakeClient()
-        added = asyncio.run(_build("WC", app, {"tempSel": "10"}, client=client))
+        added = asyncio.run(_build("OV", app, {"tempSel": "10"}, client=client))
         ent = next(e for e in added if e.entity_description.key == "target_temp")
         asyncio.run(ent.async_set_native_value(12.5))
         self.assertEqual(commands["settings"].parameters["tempSel"].value, 12.5)
@@ -382,7 +382,7 @@ class NumberSetpointTest(unittest.TestCase):
         commands = {"settings": RecordingCommand({"tempSel": RangeParam(10, 5, 20, 0.5)})}
         app = FakeAppliance(commands)
         client = FakeClient()
-        added = asyncio.run(_build("WC", app, {"tempSel": "10"}, client=client))
+        added = asyncio.run(_build("OV", app, {"tempSel": "10"}, client=client))
         ent = next(e for e in added if e.entity_description.key == "target_temp")
         with self.assertRaises(HomeAssistantError):
             asyncio.run(ent.async_set_native_value(12.3))  # off the 0.5 grid
@@ -742,12 +742,13 @@ class NumberSetpointTest(unittest.TestCase):
             },
         )
 
-    def test_wine_cooler_setpoint_stays_a_box_on_its_tenth_degree_grid(self) -> None:
+    def test_wine_cooler_setpoint_is_a_box_in_whole_degrees(self) -> None:
         # The counter-example that fixes the scope. The wine cooler declares
         # tempSel 5..20 step 0.1 (decomp.txt:3495741): 151 notches a tenth of a degree
-        # apart, which is under the frontend's 256-step AUTO threshold and would
-        # therefore become a cursor if the mode were widened or delegated to AUTO. It
-        # keeps the box, and it keeps its real grid.
+        # apart, under the frontend's 256-step AUTO threshold, so it would become a
+        # cursor if the mode were widened or delegated to AUTO. It keeps the box. The
+        # grid is the app's, not the declared one: whole degrees within the declared
+        # bounds, and the reading rounded as the app's `convertReadWCTemp` does.
         from homeassistant.components.number import NumberMode
 
         commands = {
@@ -759,8 +760,9 @@ class NumberSetpointTest(unittest.TestCase):
         self.assertEqual(_effective_mode(ent), NumberMode.BOX)
         self.assertEqual(
             (ent.native_min_value, ent.native_max_value, ent.native_step),
-            (5.0, 20.0, 0.1),
+            (5.0, 20.0, 1.0),
         )
+        self.assertEqual(12.0, ent.native_value)
 
     def test_enum_setpoint_keeps_the_box_inside_the_slider_family(self) -> None:
         # tempSelZ3 = {'0','2','5'} on the multidoor models. Its bounds are DERIVED

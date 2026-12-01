@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Sign in with your hOn account",
-        "description": "Enter your Haier hOn app credentials. Same email and password you use on the mobile app.\n\n⚠️ This integration is unofficial and uses the hOn API without authorization from Haier.",
+        "description": "Enter your Haier hOn app credentials. Same email and password you use on the mobile app.\n\nThis integration is unofficial and uses the hOn API without authorization from Haier.",
         "data": {
           "email": "Email",
           "password": "Password",
@@ -1215,6 +1215,15 @@
           "fruit_and_veg": "Fruit and vegetables"
         }
       },
+      "wine_program": {
+        "name": "Program"
+      },
+      "wine_program_zone2": {
+        "name": "Zone 2 program"
+      },
+      "wine_program_zone3": {
+        "name": "Zone 3 program"
+      },
       "spin_speed": {
         "name": "Spin speed"
       },
@@ -1481,11 +1490,20 @@
     "invalid_setpoint": {
       "message": "Value {value} is not allowed (allowed: {allowed})."
     },
+    "wine_temperature_no_program": {
+      "message": "No program of this zone accepts {value} °C (accepted: {allowed}). Nothing was sent."
+    },
     "program_not_found": {
       "message": "Program \"{program}\" was not found."
     },
     "program_not_supported": {
       "message": "Program \"{program}\" is not supported by this device."
+    },
+    "remote_control_off": {
+      "message": "Remote control is off on the appliance: turn it on from the appliance panel to start a program from Home Assistant."
+    },
+    "hvac_mode_not_supported": {
+      "message": "HVAC mode \"{mode}\" is not supported by this device."
     },
     "setpoint_cleared_modes": {
       "message": "The appliance was choosing this temperature, so the active modes were switched off. Set the temperature again."
@@ -1548,7 +1566,14 @@
   "issues": {
     "inventory_changed": {
       "title": "The appliances of your hOn account have changed",
-      "description": "Since this integration was last loaded, the appliance list of your hOn account changed: {added} added, {removed} removed, {updated} with a new firmware or series.\n\nReload the integration (Settings > Devices & services > Haier hOn > Reload) to pick up the change. This notice clears itself after the reload, or if the list goes back to how it was."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Reload the integration",
+            "description": "Since this integration was last loaded, the appliance list of your hOn account changed: {added} added, {removed} removed, {updated} with a new firmware or series.\n\nSubmit to reload the integration and pick up the change. Until then, appliances removed from the account are no longer read and show as unavailable. This notice also clears itself if the list goes back to how it was."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "The fridge program dropdown has been replaced",

@@ -296,6 +296,8 @@ def _collect_code_keys() -> dict[str, set[str]]:
         }
         | {d.translation_key for d in select._PROGRAM_OPTION_SELECTS}
         | {d.translation_key for d in select._AC_DIRECTION_SELECTS}
+        # The wine cellar's programme select, one per zone the module knows.
+        | {select.HonWineProgramSelect.key_for(zone) for zone in select.WINE_ZONES}
     )
     # The fridge preset buttons are one entity per download preset, and their keys are
     # generated from the same closed tuple the entities are (#93). Harvested from that
@@ -354,7 +356,9 @@ class EntityTranslationKeyTest(unittest.TestCase):
 
         Both halves are checked, not just the key: a notice with a title and no
         description renders as a heading over an empty panel, which is worse than no
-        notice at all -- the user knows something happened and not what.
+        notice at all -- the user knows something happened and not what. A fixable
+        notice carries its description in the step of its fix flow instead (hassfest
+        takes one or the other, C2-2).
         """
         blocks = {}
         for lang in ("en", "it"):
@@ -365,10 +369,19 @@ class EntityTranslationKeyTest(unittest.TestCase):
         self.assertEqual(set(blocks["en"]), set(blocks["it"]))
         for lang, block in blocks.items():
             for key, text in block.items():
-                for half in ("title", "description"):
-                    self.assertTrue(
-                        (text.get(half) or "").strip(), f"[{lang}] issues.{key}.{half}"
-                    )
+                self.assertTrue((text.get("title") or "").strip(), f"[{lang}] issues.{key}.title")
+                steps = (text.get("fix_flow") or {}).get("step") or {}
+                if steps:
+                    self.assertNotIn("description", text, f"[{lang}] issues.{key}")
+                    for step, body in steps.items():
+                        self.assertTrue(
+                            (body.get("description") or "").strip(),
+                            f"[{lang}] issues.{key}.fix_flow.step.{step}.description",
+                        )
+                    continue
+                self.assertTrue(
+                    (text.get("description") or "").strip(), f"[{lang}] issues.{key}.description"
+                )
 
 
 def _code_translation_key_literals() -> set[str]:

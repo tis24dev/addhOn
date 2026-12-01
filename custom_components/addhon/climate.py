@@ -538,12 +538,52 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
         """Turn off the air conditioner."""
         await self.async_set_hvac_mode(HVACMode.OFF)
 
+    def _requested_hvac_mode(self, value) -> HVACMode:
+        """`value` as an HVAC mode this entity offers, else hvac_mode_not_supported.
+
+        Home Assistant checks the `hvac_mode` of `climate.set_temperature` only for
+        being an HVAC mode, not against the entity's `hvac_modes` as it does for
+        `climate.set_hvac_mode`, so the check is made here.
+        """
+        try:
+            mode = HVACMode(value)
+        except ValueError:
+            mode = None
+        if mode is None or mode not in (self._attr_hvac_modes or []):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="hvac_mode_not_supported",
+                translation_placeholders={"mode": str(getattr(value, "value", value))},
+            )
+        return mode
+
     async def async_set_temperature(self, **kwargs) -> None:
-        """Send the target temperature."""
+        """Send the target temperature, with the `hvac_mode` it may carry.
+
+        Home Assistant passes the `hvac_mode` of `climate.set_temperature` here as a
+        keyword, it does not call `async_set_hvac_mode` (owner's decisions of
+        2026-12-01, apk2/analysis/repo-esterni-2026-12-01-giro2/K-clima-hvac-mode-preset.md
+        section 1):
+
+        - no mode, or the mode the unit already runs (off included): tempSel alone,
+          as before; at a unit that is off this keeps it off. HomeKit sends
+          set_hvac_mode and then set_temperature with the same mode: the second call
+          lands here and starts nothing again;
+        - another mode, or any mode but off at a unit that is off: ONE send. Program
+          based: the mode's startProgram with tempSel written over the programme's
+          own; settings based: one `settings` body with onOffStatus 1, machMode and
+          tempSel;
+        - off at a unit that is on: tempSel first, then the unit's power-off command;
+        - fan_only: the temperature is dropped, as the app disables the setpoint in
+          fan mode; the mode alone goes as async_set_hvac_mode sends it, and nothing
+          at all when the unit already runs fan_only.
+        """
         temp = kwargs.get("temperature")
         if temp is None:
             _LOGGER.debug("Climate debug: set_temperature ignored, temperature absent kwargs=%s", kwargs)
             return
+        requested = kwargs.get("hvac_mode")
+        hvac_mode = None if requested is None else self._requested_hvac_mode(requested)
         appliance = self._appliance
         client = self._hon_client
         if not appliance or not client:
@@ -551,15 +591,88 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                 translation_domain=DOMAIN,
                 translation_key="appliance_or_client_unavailable",
             )
+        current = self.hvac_mode
+        if hvac_mode == HVACMode.FAN_ONLY:
+            # Owner's decision of 2026-12-01: in fan mode the app disables the
+            # setpoint (+/- off), so the temperature is not sent.
+            _LOGGER.debug(
+                "Climate debug: set_temperature %s with fan_only (was %s) -> temperature ignored",
+                temp,
+                current,
+            )
+            if current != HVACMode.FAN_ONLY:
+                await self.async_set_hvac_mode(HVACMode.FAN_ONLY)
+            return
+        program_based = self._is_program_based()
+        if hvac_mode is None or hvac_mode == current:
+            plan = "temperature"
+        elif hvac_mode == HVACMode.OFF:
+            plan = "temperature_then_off"
+        else:
+            plan = "start"
+        # Resolved BEFORE the try, as in async_set_hvac_mode, so a missing program or
+        # machMode code surfaces with its own key, not rewrapped into command_error.
+        # No COOL fallback for an unmapped mode on the settings model.
+        program_code = mode_key = None
+        if plan == "start":
+            if program_based:
+                program_code = self._program_for_mode(hvac_mode)
+            else:
+                mode_key = AC_MODE_MAP_REVERSE.get(hvac_mode.value)
+                if mode_key is None:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="hvac_mode_not_supported",
+                        translation_placeholders={"mode": str(hvac_mode.value)},
+                    )
         try:
             # Do NOT int()-truncate: an integer value stays a clean int string
             # ("23"), a fractional one keeps its decimals ("23.5") and the engine
             # Range setter validates it against the device's real step/grid
             # (mirrors number.py; the old int() silently dropped the half degree).
             send_value = str(int(temp)) if float(temp).is_integer() else str(temp)
-            _LOGGER.debug("Climate debug: set_temperature %s -> tempSel=%s", temp, send_value)
-            await self._send_command_in_executor(client, appliance, {"tempSel": send_value})
-            await self._async_request_command_refresh()
+            if plan == "start" and program_based:
+                _LOGGER.debug(
+                    "Climate debug: set_temperature %s with %s (was %s) -> startProgram %s tempSel=%s",
+                    temp,
+                    hvac_mode,
+                    current,
+                    program_code,
+                    send_value,
+                )
+                await async_send_program(
+                    self.hass, client, appliance, program_code, {"tempSel": send_value}
+                )
+            elif plan == "start":
+                _LOGGER.debug(
+                    "Climate debug: set_temperature %s with %s (was %s) -> onOffStatus=1 machMode=%s tempSel=%s",
+                    temp,
+                    hvac_mode,
+                    current,
+                    mode_key,
+                    send_value,
+                )
+                # machMode before tempSel: the mode is applied first, so a rule it
+                # fires cannot overwrite the setpoint asked for.
+                await self._send_command_in_executor(
+                    client,
+                    appliance,
+                    with_self_clean_off(
+                        appliance,
+                        {"onOffStatus": "1", "machMode": mode_key, "tempSel": send_value},
+                    ),
+                )
+            else:
+                _LOGGER.debug(
+                    "Climate debug: set_temperature %s (hvac_mode=%s, was %s) -> tempSel=%s",
+                    temp,
+                    hvac_mode,
+                    current,
+                    send_value,
+                )
+                await self._send_command_in_executor(client, appliance, {"tempSel": send_value})
+            if plan != "temperature_then_off":
+                await self._async_request_command_refresh()
         except Exception as err:
             _LOGGER.error("Climate: set_temperature error: %s", err, exc_info=True)
             raise HomeAssistantError(
@@ -567,6 +680,9 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                 translation_key="command_error",
                 translation_placeholders={"error": str(err)},
             ) from err
+        if plan == "temperature_then_off":
+            # The setpoint is written: now the model's own power-off, which refreshes.
+            await self.async_set_hvac_mode(HVACMode.OFF)
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Send the fan speed based on the map in const.py."""

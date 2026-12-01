@@ -11,6 +11,87 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A wine cellar setpoint keeps the preset the zone shows**: with a preset sent from
+  Home Assistant still running on a zone (for example Whisky, which shares its program
+  code with Red), a new temperature that the preset accepts now goes out with that
+  preset, as the hOn app does, instead of with the standard program of the same code.
+- **The read after a command always reads**: the context read that follows a command
+  no longer skips itself when the appliance had been read in the 5 seconds before,
+  since that read was from before the command and showed the state it changed.
+- **A failed context read no longer passes for a fresh one**: an update whose read
+  failed used to mark the appliance as read, so a new read in the next 5 seconds was
+  skipped; only a read that succeeds marks it now.
+- **Wine cellar program per zone**: a cellar whose catalogue has programs gets one
+  program select per zone, with the standard programs and the presets, named as in
+  the hOn app. Choosing one starts it on that zone at its default temperature (a
+  preset's own temperature). The state is the last program Home Assistant sent to the
+  zone while the zone keeps that program's code, as the app shows it; a program changed
+  from the panel or the app shows as the standard program of the code the zone reports.
+- **Wine cellar zone temperatures are set as the hOn app sets them**: a zone target
+  went out through the cellar's settings, which the cloud accepts while the cellar
+  refuses any temperature outside the programme it runs, so Home Assistant showed a
+  temperature the cellar was not keeping (discussion #62). A zone temperature now
+  starts a programme for that zone, as the app does: the running one when it accepts
+  the temperature, otherwise the first standard programme (red, white, sparkling)
+  that does. A temperature no programme of the zone accepts is refused with a message
+  and nothing is sent. A cellar whose catalogue has no programmes keeps the old write.
+- **Wine cellar temperatures in whole degrees**: the zone target temperatures showed
+  the tenths the cellar reports (7.8 for 8, 16.1 for 16) and stepped by 0.1. They now
+  read rounded to the whole degree, step by 1 and send whole degrees, as the hOn app
+  does. An automation that sets a fraction sends it rounded.
+- **The wine cellar light sends only the light**: switching the light on or off also
+  sent both zone target temperatures, read back from the cellar, which can hold a value
+  the cellar had refused (discussion #62). The light now sends `lightStatus` alone, as
+  the hOn app does.
+- **The air conditioner follows the HVAC mode given with a temperature**: an
+  automation calling `climate.set_temperature` with an `hvac_mode` had the mode
+  dropped, so a unit that was off stayed off and a unit in another mode stayed in it.
+  The mode is now checked against the modes the unit offers and applied with the
+  setpoint in a single command. The mode the unit already runs sends the temperature
+  alone, so HomeKit, which sends the mode and then the temperature with that mode
+  again, does not start the mode twice. With `off`, the setpoint is written first and
+  a unit that is on is then turned off. With `fan_only` the temperature is ignored, as
+  in the hOn app, and only the mode is applied. A temperature without a mode still
+  leaves a unit that is off as it is.
+  the unit is then turned off. A temperature without a mode still leaves a unit that
+  is off as it is.
+- **An appliance removed from the hOn account is no longer polled**: it kept costing
+  requests every minute, with a "Partial update" warning in the log each time. Once
+  the account's appliance list confirms it is gone (two reads in a row, six hours
+  apart), it is no longer read, its entities show as unavailable, and one warning says
+  so. A reload, or the appliance coming back to the account, ends it.
+- **The changed-appliances notice reloads the integration for you**: the Repairs notice
+  raised when appliances are added to, removed from or updated on the hOn account only
+  told you to find the Reload menu. It can now be fixed from the Repairs page: one
+  confirmation and the integration reloads.
+- **A start that fails after renewing the sign-in keeps the renewed sign-in**: the
+  renewed hOn token was saved only after a successful start or update, so a start that
+  renewed it and then failed (cloud down, appliance list unavailable) lost it, and the
+  next attempt could need a full sign-in, with a new 2FA code on accounts that use it.
+  It is now saved on a failed start too, when it changed.
+- **A command reads back only the appliance it went to**: after every command the
+  integration refreshed every appliance of the account, three requests each. It now
+  reads again the state of the commanded appliance alone (each zone of a multi-zone
+  appliance) and shows it at once. When that read fails, the full refresh runs as
+  before and a failure is reported on the command as before.
+- **One request less per appliance at start**: the first update after the start read
+  again the state the start had read seconds before. It now uses that state when it is
+  under a minute old.
+- **Statistics and cleaning counters read every 10 minutes instead of every minute**:
+  each appliance cost three requests a minute to the hOn cloud, two of them for
+  counters that move only when a cycle ends. They are now read at most every 10
+  minutes, and once more right after a washer, washer-dryer, dryer or dishwasher
+  cycle ends; the first update after the start still reads them. An update that finds
+  the appliance read seconds earlier (after a command, at a cycle's start or end) no
+  longer reads them either. The programme counter, the load percentage and the drum
+  and filter cleaning binary sensors can now be up to 10 minutes late.
+- **A program start is refused while remote control is off on the appliance**: on a
+  washer, washer-dryer, dryer or dishwasher whose panel reports remote control off
+  (`remoteCtrValid` at 0), the Start program button now stops with a translated message
+  instead of sending a start, as the hOn app disables its start button. Nothing is
+  sent, and the chosen program and options are kept for the next Start. An appliance
+  that does not report the flag starts as before; options, pause and stop are never
+  blocked.
 - **No first-poll tolerance for an appliance still without its commands**: when a
   rate limit stopped the first poll before an appliance whose commands the setup
   could not load, that appliance was kept without its command entities. The first
@@ -368,6 +449,13 @@ the notes were generated automatically carry a link to their diff instead of a s
   back. Re-selecting a programme now starts it at its own settings. The two ways to
   repeat a cycle are unchanged and are the ones the official app has: press start
   WITHOUT re-selecting the programme, or use a favourite, which is never rebuilt.
+- **Portuguese and Brazilian Portuguese translations are complete again**: the heat pump
+  water heater entities, the eco schedule service and their error messages showed in
+  English; they are now translated.
+- **German, Spanish, Polish and Dutch translations**: setup, options, entities, services,
+  error messages and repair notices are now shown in these four languages.
+- **The sign-in screen no longer shows a warning emoji**: the notice that the integration
+  is unofficial stays, as plain text, in every language.
 
 ## [5.24.0] - 2026-09-09
 

@@ -19,6 +19,7 @@ import json
 import sys
 import threading
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -906,7 +907,11 @@ class EngineHooksTest(_Harness):
 
     def _washer(self, kind="WM"):
         self.TYPE = kind
-        return self._appliance([], _context())
+        app = self._appliance([], _context())
+        # The setup's read sets the clock of update() since B7-6: as if it ran the
+        # minute before, so the poll below reads.
+        app._last_update -= timedelta(seconds=60)
+        return app
 
     def test_each_followed_type_has_a_log_and_the_others_none(self) -> None:
         for kind in ("WM", "WD", "TD", "DW"):

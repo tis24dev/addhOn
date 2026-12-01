@@ -374,8 +374,48 @@ class HonBaseEntity(CoordinatorEntity):
             )
         return default
 
+    async def _async_refresh_commanded_appliance(self) -> bool:
+        """Read again only this appliance's context and publish it (B7-3).
+
+        True when published. False, with nothing published, when it cannot be done
+        that way: no client, an appliance the session does not hold, or a read that
+        failed, which the whole refresh then retries with its own error handling.
+        """
+        client = getattr(self.coordinator, "hon_client", None)
+        refresh = getattr(client, "refresh_after_command_sync", None)
+        # Set by the setup next to the push's own publisher: the same rule, the poll
+        # schedule left alone (__init__.py `_publish_realtime`).
+        publish = getattr(self.coordinator, "publish_snapshot", None)
+        hass = getattr(self, "hass", None) or getattr(self.coordinator, "hass", None)
+        if not callable(refresh) or not callable(publish) or hass is None:
+            return False
+        try:
+            snapshot = await hass.async_add_executor_job(refresh, self._appliance_id)
+        except Exception as err:  # noqa: BLE001 - the whole refresh takes over
+            _LOGGER.debug(
+                "BaseEntity debug: read after command failed for appliance=%s (%s), "
+                "refreshing all appliances instead",
+                redact_id(self._appliance_id),
+                type(err).__name__,
+            )
+            return False
+        if not snapshot:
+            return False
+        publish(snapshot)
+        _LOGGER.debug(
+            "BaseEntity debug: read after command published for appliance=%s",
+            redact_id(self._appliance_id),
+        )
+        return True
+
     async def _async_request_command_refresh(self) -> None:
-        """Refresh coordinator data after a command and fail if HA stored the error."""
+        """Refresh coordinator data after a command and fail if HA stored the error.
+
+        Only the commanded appliance is read again (B7-3); when that cannot be done the
+        whole refresh runs as before, and its failure is raised as before.
+        """
+        if await self._async_refresh_commanded_appliance():
+            return
         refresh = getattr(self.coordinator, "async_refresh", None)
         if refresh is None:
             refresh = self.coordinator.async_request_refresh
