@@ -52,7 +52,9 @@ async def exchange(auth: Any, step: str, payload: dict[str, str]) -> dict[str, A
             except ValueError:
                 data = None  # not JSON: judged below, by the status
     except Exception as err:
-        if getattr(err, "request_info", None) is not None or auth._password in str(err):
+        # An empty password is in every text: only a real one is looked for.
+        leaks = bool(auth._password) and auth._password in str(err)
+        if getattr(err, "request_info", None) is not None or leaks:
             raise RuntimeError(f"ciam {step}: transport error {type(err).__name__}") from None
         raise
     if not isinstance(data, dict):

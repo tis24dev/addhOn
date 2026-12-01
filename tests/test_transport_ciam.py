@@ -213,6 +213,12 @@ class SignInTest(unittest.TestCase):
                 self.assertTrue(caught.exception.__suppress_context__)
                 self.assertFalse(any(_PASSWORD in record for record in logs.output))
 
+    def test_an_empty_password_does_not_scrub_every_error(self) -> None:
+        auth = CiamAuth(_Session(authorize=[OSError("Cannot connect to host")]), "u@x", "",
+                        HonDevice("addhon"))
+        with self.assertRaises(OSError):
+            _run(auth.authenticate())
+
     def test_an_error_without_the_request_keeps_its_own_type(self) -> None:
         auth = _auth(_Session(authorize=[OSError("Cannot connect to host api-iot.he.services")]))
         with self.assertRaises(OSError):

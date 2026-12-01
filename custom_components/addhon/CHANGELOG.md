@@ -11,6 +11,8 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A connection error during the new sign-in keeps its real cause**: with an empty
+  password every error was reported as a generic transport error.
 - **No second 2FA code on the new sign-in**: entering the code step sent another code
   right after the sign-in that had already sent one. The step now waits for the code
   already on its way, and a new one goes out only when you ask for it, held back only
