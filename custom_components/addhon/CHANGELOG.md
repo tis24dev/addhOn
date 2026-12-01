@@ -422,6 +422,8 @@ the notes were generated automatically carry a link to their diff instead of a s
   English; they are now translated.
 - **German, Spanish, Polish and Dutch translations**: setup, options, entities, services,
   error messages and repair notices are now shown in these four languages.
+- **The sign-in screen no longer shows a warning emoji**: the notice that the integration
+  is unofficial stays, as plain text, in every language.
 
 ## [5.24.0] - 2026-09-09
 

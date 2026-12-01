@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connectez-vous avec votre compte hOn",
-        "description": "Saisissez vos identifiants de l'application Haier hOn. Le même email et mot de passe que vous utilisez sur l'application mobile.\n\n⚠️ Cette intégration est non officielle et utilise l'API hOn sans autorisation de Haier.",
+        "description": "Saisissez vos identifiants de l'application Haier hOn. Le même email et mot de passe que vous utilisez sur l'application mobile.\n\nCette intégration est non officielle et utilise l'API hOn sans autorisation de Haier.",
         "data": {
           "email": "Email",
           "password": "Mot de passe",
