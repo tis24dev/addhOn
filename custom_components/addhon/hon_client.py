@@ -422,6 +422,10 @@ class HonClient:
         # entities until a reload. Steady-state polls are resilient (skip the failed
         # appliance, keep the others).
         self._first_poll_done = False
+        # The appliances whose command reload failed on the first poll (by identity):
+        # the first-poll tolerance never keeps one of them, it would ship without its
+        # command entities until a reload.
+        self._commands_not_rehydrated: list[Any] = []
         # Realtime notify callback, kept on the CLIENT (not the session): the
         # session is rebuilt on every setup/re-auth with its own _notify_function
         # reset to None, so storing it here lets setup_sync re-apply it and the
@@ -1079,6 +1083,10 @@ class HonClient:
         asker = getattr(self._api, "needs_rehydration", None)
         return bool(callable(asker) and asker(appliance))
 
+    def _rehydration_failed(self, appliance) -> bool:
+        """Did this appliance's command reload fail on the first poll (see _do_update)?"""
+        return any(pending is appliance for pending in self._commands_not_rehydrated)
+
     def _update_appliance_sync(self, appliance) -> None:
         """Update an appliance on the dedicated loop (synchronous, called in executor)."""
 
@@ -1114,6 +1122,11 @@ class HonClient:
                     # ADDHON-400 the failure actually is. Converted here it is attributed
                     # (issue #76), and the budget stops an unbounded retry of the very
                     # request that already failed once from spending the whole cap.
+                    # Marked until the reload below returns: a failure leaves the mark
+                    # for the strict first-poll branch, a later attempt that loads the
+                    # commands clears it.
+                    if not self._rehydration_failed(appliance):
+                        self._commands_not_rehydrated.append(appliance)
                     with phase_scope(
                         "load_appliance",
                         # Same attribute `_needs_rehydration` asked above: both names
@@ -1139,6 +1152,11 @@ class HonClient:
                                     "after the rehydration attempt; keeping it without "
                                     "command entities instead of failing the entry"
                                 )
+                    self._commands_not_rehydrated = [
+                        pending
+                        for pending in self._commands_not_rehydrated
+                        if pending is not appliance
+                    ]
                     _debug_appliance_consumption("after rehydrating commands", appliance)
 
             # Attempt 1: standard update()
@@ -1434,7 +1452,13 @@ class HonClient:
                     # first snapshot would get NO entities until a reload. Re-raise so the
                     # first refresh fails -> ConfigEntryNotReady -> HA retries setup until
                     # the full inventory loads. (Also surfaces genuine setup-time bugs.)
-                    if not self._first_poll_done and _first_poll_tolerates(appliance, err):
+                    # The tolerance below never keeps an appliance whose command reload
+                    # failed: kept, it would have no command entities until a reload.
+                    if (
+                        not self._first_poll_done
+                        and not self._rehydration_failed(appliance)
+                        and _first_poll_tolerates(appliance, err)
+                    ):
                         # The entry starts with what the setup read seconds ago; the next
                         # poll refreshes it or, failing again, marks it unavailable as
                         # any later failure does. Before, this one appliance failed the

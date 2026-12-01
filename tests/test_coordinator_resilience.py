@@ -234,6 +234,45 @@ class CoordinatorResilienceTest(unittest.TestCase):
         self.assertEqual({"g1", "bad"}, {entry["appliance"].unique_id for entry in data.values()})
         self.assertTrue(c._first_poll_done)
 
+    def _rehydrating_client(self, load_errors):
+        """A client whose one appliance needs its commands reloaded on the first poll;
+        the shadow the setup read is there (an MQTT push filled it, say)."""
+        bad = FakeAppliance("bad")
+        bad.attributes["parameters"] = {"machMode": "1"}
+        errors = list(load_errors)
+        loads: list[int] = []
+
+        async def load_commands():
+            loads.append(1)
+            if errors:
+                raise errors.pop(0)
+
+        async def update():
+            raise RuntimeError("hOn rate limited (status 429)")
+
+        bad.load_commands, bad.update = load_commands, update
+        c = _client([bad])
+        c._api.needs_rehydration = lambda appliance: appliance is bad
+        c._run_on_hon_loop = lambda coro, timeout=None: asyncio.run(coro)
+        return c, loads
+
+    def test_first_poll_stays_strict_when_the_command_reload_failed(self) -> None:
+        c, loads = self._rehydrating_client([RuntimeError("hOn rate limited (status 429)")])
+        with self.assertRaises(HonCodedError):
+            asyncio.run(c.async_get_appliances_data())
+        self.assertEqual(1, len(loads))
+        self.assertFalse(c._first_poll_done)
+
+    def test_first_poll_tolerance_holds_once_the_commands_reloaded(self) -> None:
+        # The reload succeeds, the update after it hits a rate limit: kept, as any
+        # appliance whose setup data is there.
+        c, loads = self._rehydrating_client([])
+        data = asyncio.run(c.async_get_appliances_data())
+        self.assertEqual({"bad"}, {entry["appliance"].unique_id for entry in data.values()})
+        self.assertEqual(1, len(loads))
+        self.assertEqual([], c._commands_not_rehydrated)
+        self.assertTrue(c._first_poll_done)
+
     def test_first_poll_stays_strict_without_setup_data(self) -> None:
         bad = FakeAppliance("bad")  # no shadow read at setup
         c = _client([bad])

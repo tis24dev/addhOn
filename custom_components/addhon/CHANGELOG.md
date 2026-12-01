@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **An appliance whose controls could not be loaded at start still retries the setup**:
+  the first update keeps an appliance that fails it for a passing reason, with what the
+  setup had read. On an appliance whose controls had failed to load at setup and failed
+  again on that first update, this kept it without its controls until a reload. Such
+  an appliance now makes the setup retry, as before, until its controls load.
 - **A cycle event no longer fires early, or twice, when the reading flickers**: if the
   washer's state changed and came back within the 10 seconds an event waits, the first
   wait still fired, after less than 10 seconds on that state, and the second fired the
