@@ -72,6 +72,12 @@ _EXPECTED_LEGACY_CALL_EDGES = {
             "command.send",
         ),
     },
+    # A wine cellar zone start goes out from the programme's own category with the
+    # zone's pair alone (`category.send_parameters`), as the app's body does; it is not
+    # a dispatcher patch because that would put the `program` selector on the wire.
+    "wine_cellar.py": {
+        "async_send_zone_program._do": ("client.run_command_sync->_inner",),
+    },
 }
 
 

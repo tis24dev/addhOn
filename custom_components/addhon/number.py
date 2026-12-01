@@ -102,7 +102,17 @@ from .ref_programs import (
     active_mode_codes,
     my_zone_codes,
 )
-from .wine_cellar import whole_degrees
+from .wine_cellar import (
+    WineProgram,
+    WineZone,
+    accepted_ranges,
+    async_send_zone_program,
+    current_program,
+    program_for_target,
+    whole_degrees,
+    zone_for_param,
+    zone_programs,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -129,6 +139,9 @@ class HonNumberEntityDescription(NumberEntityDescription):
       a wine cellar zone (`wine_cellar.whole_degrees`). The bounds stay the live
       parameter's own; only the reading, the step and the value sent are whole. A
       setpoint the device declares as an enum keeps its own set.
+    - `wine_zone` = a wine cellar zone setpoint, written by starting a programme for
+      the zone as the hOn app does (`wine_cellar`), where the catalogue has one; a
+      cellar without programmes keeps the `settings` write.
     """
 
     param: str
@@ -137,6 +150,7 @@ class HonNumberEntityDescription(NumberEntityDescription):
     fallback_step: float = 1.0
     sparse: bool = False
     whole_degrees: bool = False
+    wine_zone: bool = False
 
 
 def _temp(
@@ -145,6 +159,7 @@ def _temp(
     translation_key=None,
     mode: NumberMode = NumberMode.BOX,
     whole_degrees: bool = False,
+    wine_zone: bool = False,
 ) -> HonNumberEntityDescription:
     """Temperature setpoint (C).
 
@@ -164,6 +179,7 @@ def _temp(
         mode=mode,
         icon="mdi:thermometer",
         whole_degrees=whole_degrees,
+        wine_zone=wine_zone,
     )
 
 
@@ -203,11 +219,13 @@ _COOLING_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
 # Wine cellar (WC): per-zone target + generic (S7). WHOLE DEGREES, as the hOn app: it
 # shows a zone through `convertReadWCTemp` (`Math.round`, decomp.txt:2086362) and steps
 # it by 1 (decomp.txt:2979476-2979560), while the cellar's `settings` declares the
-# range in tenths. The bounds stay the live parameter's own.
+# range in tenths. The bounds stay the live parameter's own. The WRITE starts a
+# programme for the zone, as the app's does (`wine_cellar`); gated on the `settings`
+# parameter like every setpoint, so the entities and their unique_ids do not move.
 _WINE_NUMBERS: tuple[HonNumberEntityDescription, ...] = (
-    _temp("target_temp", "tempSel", whole_degrees=True),
-    _temp("target_temp_zone2", "tempSelZ2", whole_degrees=True),
-    _temp("target_temp_zone3", "tempSelZ3", whole_degrees=True),
+    _temp("target_temp", "tempSel", whole_degrees=True, wine_zone=True),
+    _temp("target_temp_zone2", "tempSelZ2", whole_degrees=True, wine_zone=True),
+    _temp("target_temp_zone3", "tempSelZ3", whole_degrees=True, wine_zone=True),
 )
 
 # Oven (OV): cavity target (S7). Oven-appropriate fallback range (50-280 C step 5,
@@ -886,7 +904,26 @@ class HonNumber(HonBaseEntity, NumberEntity):
         # validates the step (rejects off-grid values). Integer -> clean "4" (no "4.0").
         send_value = str(int(value)) if float(value).is_integer() else str(value)
         param = self.entity_description.param
+        wine_zone = (
+            zone_for_param(param)
+            if self.entity_description.wine_zone and self._enum_set is None
+            else None
+        )
+        wine_programs = zone_programs(appliance, wine_zone) if wine_zone else []
+        if wine_zone is not None and not wine_programs:
+            _LOGGER.debug(
+                "Number debug: wine cellar id=%s has no startProgram programme for "
+                "zone %d; %s goes through %s as before",
+                redact_id(self._appliance_id),
+                wine_zone.number,
+                param,
+                self._command_name,
+            )
         try:
+            if wine_programs:
+                await self._async_set_wine_zone(wine_zone, wine_programs, int(value))
+                await self._async_request_command_refresh()
+                return
             _LOGGER.debug(
                 "Number debug: set %s=%s (cmd=%s sparse=%s) id=%s",
                 param, send_value, self._command_name,
@@ -922,6 +959,40 @@ class HonNumber(HonBaseEntity, NumberEntity):
                 translation_key="command_error",
                 translation_placeholders={"error": str(err)},
             ) from err
+
+    async def _async_set_wine_zone(
+        self, zone: WineZone, programs: list[WineProgram], temperature: int
+    ) -> None:
+        """Set a wine cellar zone by starting a programme for it, as the app does.
+
+        The running programme when its bounds hold the target, else the first standard
+        one that does (`wine_cellar.program_for_target`). A target no programme
+        accepts is refused here, before anything is sent: the app would send it with
+        the running programme, which the cellar does not apply, and the shadow would
+        then show a temperature the cellar is not keeping.
+        """
+        current = current_program(programs, self._get_attr(zone.code_param))
+        program = program_for_target(programs, current, temperature)
+        if program is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="wine_temperature_no_program",
+                translation_placeholders={
+                    "value": str(temperature),
+                    "allowed": accepted_ranges(programs),
+                },
+            )
+        _LOGGER.debug(
+            "Number debug: wine cellar id=%s zone %d -> %s at %d (running %s)",
+            redact_id(self._appliance_id),
+            zone.number,
+            program.code,
+            temperature,
+            current.code if current is not None else None,
+        )
+        await async_send_zone_program(
+            self.hass, self._hon_client, self._appliance, zone, program, temperature
+        )
 
 
 class HonAirPurifierTimeNumber(HonBaseEntity, NumberEntity):

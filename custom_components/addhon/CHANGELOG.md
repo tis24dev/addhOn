@@ -11,6 +11,14 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Wine cellar zone temperatures are set as the hOn app sets them**: a zone target
+  went out through the cellar's settings, which the cloud accepts while the cellar
+  refuses any temperature outside the programme it runs, so Home Assistant showed a
+  temperature the cellar was not keeping (discussion #62). A zone temperature now
+  starts a programme for that zone, as the app does: the running one when it accepts
+  the temperature, otherwise the first standard programme (red, white, sparkling)
+  that does. A temperature no programme of the zone accepts is refused with a message
+  and nothing is sent. A cellar whose catalogue has no programmes keeps the old write.
 - **Wine cellar temperatures in whole degrees**: the zone target temperatures showed
   the tenths the cellar reports (7.8 for 8, 16.1 for 16) and stepped by 0.1. They now
   read rounded to the whole degree, step by 1 and send whole degrees, as the hOn app

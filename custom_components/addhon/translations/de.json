@@ -1481,6 +1481,9 @@
     "invalid_setpoint": {
       "message": "Der Wert {value} ist nicht zulässig (zulässig: {allowed})."
     },
+    "wine_temperature_no_program": {
+      "message": "Kein Programm dieser Zone akzeptiert {value} °C (zulässig: {allowed}). Es wurde nichts gesendet."
+    },
     "program_not_found": {
       "message": "Programm \"{program}\" wurde nicht gefunden."
     },

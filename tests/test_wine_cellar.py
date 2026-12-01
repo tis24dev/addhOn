@@ -31,10 +31,26 @@ from custom_components.addhon import number, switch  # noqa: E402
 from custom_components.addhon.client.engine.appliance import HonAppliance  # noqa: E402
 from custom_components.addhon.client.transport.api import HonApi  # noqa: E402
 from custom_components.addhon.const import APPLIANCE_WC, DOMAIN  # noqa: E402
-from custom_components.addhon.wine_cellar import whole_degrees  # noqa: E402
+from custom_components.addhon.wine_cellar import (  # noqa: E402
+    WINE_ZONES,
+    WineProgram,
+    current_program,
+    program_for_target,
+    whole_degrees,
+    zone_programs,
+)
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
 _FIXTURE = REPO / "tests" / "fixtures" / "wc_testwc_demo" / "catalog.json"
 DEMO = json.loads(_FIXTURE.read_text(encoding="utf-8"))
+
+
+def _without_programs(*names: str) -> dict[str, Any]:
+    """The demo catalogue with the named `startProgram` programmes taken out."""
+    commands = copy.deepcopy(DEMO["commands"])
+    for name in names:
+        del commands["startProgram"][name]
+    return commands
 
 
 def _without_start_program() -> dict[str, Any]:
@@ -72,6 +88,7 @@ class _Connection:
         self._catalog = {"payload": {**commands, "resultCode": "0"}}
         self.post_calls: list[dict[str, Any]] = []
         self.device = self._Device()
+        self.refuse = False
 
     def get(self, url: str, **kwargs: Any) -> _Response:
         if url.endswith("/commands/v1/retrieve"):
@@ -84,7 +101,7 @@ class _Connection:
 
     def post(self, url: str, **kwargs: Any) -> _Response:
         self.post_calls.append(copy.deepcopy(kwargs["json"]))
-        return _Response({"payload": {"resultCode": "0"}})
+        return _Response({"payload": {"resultCode": "1" if self.refuse else "0"}})
 
 
 class _Coordinator:
@@ -271,6 +288,150 @@ class WholeDegreesTest(unittest.IsolatedAsyncioTestCase):
         body = cellar.connection.post_calls[-1]
         self.assertEqual("settings", body["commandName"])
         self.assertEqual("13", body["parameters"]["tempSel"])
+
+
+def _program(code: str, pr_code: str, low: int, high: int, special: bool) -> WineProgram:
+    return WineProgram(
+        code=code,
+        name=f"PROGRAMS.WC.{code.upper()}",
+        pr_code=pr_code,
+        minimum=low,
+        maximum=high,
+        default=high,
+        special=special,
+    )
+
+
+class ZoneProgramsTest(unittest.IsolatedAsyncioTestCase):
+    """The programme model the app's `getWcPrograms` reads (decision B)."""
+
+    async def test_the_demo_catalogue_reads_as_the_app_reads_it(self) -> None:
+        cellar = await _cellar()
+        for zone in WINE_ZONES[:2]:
+            programs = zone_programs(cellar.appliance, zone)
+            self.assertEqual(
+                [
+                    ("sparkling", "3", 5, 8, 8, False),
+                    ("white", "2", 9, 12, 12, False),
+                    ("red", "1", 13, 20, 16, False),
+                    ("iot_whisky", "1", 17, 17, 17, True),
+                    ("iot_rose", "3", 6, 6, 6, True),
+                ],
+                [
+                    (p.code, p.pr_code, p.minimum, p.maximum, p.default, p.special)
+                    for p in programs
+                ],
+                zone,
+            )
+        # The demo cellar has two zones: no programme declares a third pair.
+        self.assertEqual([], zone_programs(cellar.appliance, WINE_ZONES[2]))
+
+    def test_a_shared_code_names_the_standard_programme(self) -> None:
+        # RED, WHISKY and FORTIFIED all run under prCode 1: the shadow cannot tell
+        # them apart, and the app's own fallback names RED.
+        whisky = _program("iot_whisky", "1", 17, 17, True)
+        red = _program("red", "1", 13, 20, False)
+        self.assertIs(red, current_program([whisky, red], "1"))
+        self.assertIs(red, current_program([whisky, red], 1.0))
+        self.assertIs(whisky, current_program([whisky], "1"))
+        self.assertIsNone(current_program([whisky, red], "4"))
+        self.assertIsNone(current_program([whisky, red], None))
+
+    def test_a_preset_is_never_picked_for_a_target(self) -> None:
+        whisky = _program("iot_whisky", "1", 17, 17, True)
+        red = _program("red", "1", 13, 20, False)
+        sparkling = _program("sparkling", "3", 5, 8, False)
+        self.assertIs(red, program_for_target([whisky, red], sparkling, 17))
+        self.assertIs(sparkling, program_for_target([whisky, red, sparkling], sparkling, 6))
+        self.assertIs(whisky, program_for_target([whisky, red], whisky, 17))
+        self.assertIsNone(program_for_target([whisky, sparkling], None, 17))
+
+
+class ZoneSetpointTest(unittest.IsolatedAsyncioTestCase):
+    """A zone setpoint starts a programme for the zone, as the app's body does."""
+
+    async def test_a_target_inside_the_running_programme_keeps_it(self) -> None:
+        cellar = await _cellar({"prCode": "2", "tempSel": "12", "prCodeZ2": "1"})
+        zone1 = await cellar.entity(number, "target_temp")
+        await zone1.async_set_native_value(10.0)
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("startProgram", body["commandName"])
+        self.assertEqual("PROGRAMS.WC.WHITE", body["programName"])
+        self.assertEqual({"prCode": "2", "tempSel": "10"}, body["parameters"])
+        self.assertEqual({"programFamily": "[dashboard]"}, body["ancillaryParameters"])
+        self.assertEqual("WC", body["applianceType"])
+
+    async def test_a_target_outside_it_moves_to_the_first_standard_that_holds_it(
+        self,
+    ) -> None:
+        cellar = await _cellar({"prCode": "2", "prCodeZ2": "3", "tempSelZ2": "8"})
+        zone2 = await cellar.entity(number, "target_temp_zone2")
+        await zone2.async_set_native_value(16.0)
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("PROGRAMS.WC.RED", body["programName"])
+        # The zone's own pair and nothing of the other zone's.
+        self.assertEqual({"prCodeZ2": "1", "tempSelZ2": "16"}, body["parameters"])
+        self.assertEqual("PROGRAMS.WC.RED", cellar.appliance.commands["startProgram"].category)
+
+    async def test_a_preset_sharing_the_code_does_not_take_the_target(self) -> None:
+        # prCode 1 is RED and two presets; 15 is FORTIFIED's fixed value, and still
+        # it is RED that carries it.
+        cellar = await _cellar({"prCode": "1", "tempSel": "17"})
+        zone1 = await cellar.entity(number, "target_temp")
+        await zone1.async_set_native_value(15.0)
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("PROGRAMS.WC.RED", body["programName"])
+        self.assertEqual({"prCode": "1", "tempSel": "15"}, body["parameters"])
+
+    async def test_no_running_programme_picks_the_first_that_holds_it(self) -> None:
+        cellar = await _cellar({"tempSel": "12"})
+        zone1 = await cellar.entity(number, "target_temp")
+        await zone1.async_set_native_value(6.4)
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("PROGRAMS.WC.SPARKLING", body["programName"])
+        self.assertEqual({"prCode": "3", "tempSel": "6"}, body["parameters"])
+
+    async def test_a_target_no_programme_accepts_is_refused_before_sending(self) -> None:
+        # Without WHITE, 9..12 belongs to no programme of this zone.
+        cellar = await _cellar(
+            {"prCode": "3", "tempSel": "8"},
+            commands=_without_programs("PROGRAMS.WC.WHITE"),
+        )
+        zone1 = await cellar.entity(number, "target_temp")
+        with self.assertRaises(HomeAssistantError) as raised:
+            await zone1.async_set_native_value(10.0)
+        self.assertEqual("wine_temperature_no_program", raised.exception.translation_key)
+        self.assertEqual(
+            {"value": "10", "allowed": "5-8, 13-20"},
+            raised.exception.translation_placeholders,
+        )
+        self.assertEqual([], cellar.connection.post_calls)
+
+    async def test_a_cloud_refusal_is_reported_and_keeps_the_running_programme(
+        self,
+    ) -> None:
+        cellar = await _cellar({"prCode": "3", "tempSel": "8"})
+        before = cellar.appliance.commands["startProgram"].category
+        cellar.connection.refuse = True
+        zone1 = await cellar.entity(number, "target_temp")
+        with self.assertRaises(HomeAssistantError) as raised:
+            await zone1.async_set_native_value(16.0)
+        self.assertEqual("command_rejected", raised.exception.translation_key)
+        self.assertEqual(before, cellar.appliance.commands["startProgram"].category)
+
+    async def test_a_cellar_without_programmes_keeps_the_settings_write(self) -> None:
+        cellar = await _cellar(
+            {"tempSel": "12", "tempSelZ2": "12"}, commands=_without_start_program()
+        )
+        zone2 = await cellar.entity(number, "target_temp_zone2")
+        with self.assertLogs("custom_components.addhon.number", "DEBUG") as logs:
+            await zone2.async_set_native_value(16.0)
+        body = cellar.connection.post_calls[-1]
+        self.assertEqual("settings", body["commandName"])
+        self.assertEqual("16", body["parameters"]["tempSelZ2"])
+        self.assertTrue(
+            any("no startProgram programme for zone 2" in line for line in logs.output)
+        )
 
 
 if __name__ == "__main__":
