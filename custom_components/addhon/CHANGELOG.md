@@ -420,6 +420,8 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **Portuguese and Brazilian Portuguese translations are complete again**: the heat pump
   water heater entities, the eco schedule service and their error messages showed in
   English; they are now translated.
+- **German, Spanish, Polish and Dutch translations**: setup, options, entities, services,
+  error messages and repair notices are now shown in these four languages.
 
 ## [5.24.0] - 2026-09-09
 

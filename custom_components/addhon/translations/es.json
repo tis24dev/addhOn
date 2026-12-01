@@ -1,0 +1,1558 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Inicia sesión con tu cuenta hOn",
+        "description": "Introduce las credenciales de tu app Haier hOn: el mismo correo electrónico y la misma contraseña que usas en la app móvil.\n\nEsta integración no es oficial y usa la API de hOn sin autorización de Haier.",
+        "data": {
+          "email": "Correo electrónico",
+          "password": "Contraseña",
+          "auth_diagnostics": "Recopilar diagnóstico de inicio de sesión"
+        },
+        "data_description": {
+          "auth_diagnostics": "Si el inicio de sesión falla, se guarda en el registro de Home Assistant información técnica detallada y depurada. No incluye credenciales, tokens ni datos personales."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Vuelve a autenticar tu cuenta hOn",
+        "description": "Las credenciales de {email} ya no son válidas. Introduce de nuevo la contraseña.",
+        "data": {
+          "password": "Contraseña",
+          "auth_diagnostics": "Recopilar diagnóstico de inicio de sesión"
+        },
+        "data_description": {
+          "auth_diagnostics": "Si el inicio de sesión falla, se guarda en el registro de Home Assistant información técnica detallada y depurada. No incluye credenciales, tokens ni datos personales."
+        }
+      },
+      "2fa": {
+        "title": "Verificación en dos pasos",
+        "description": "Tu cuenta hOn tiene activada la autenticación en dos factores. Introduce el código de verificación que te hemos enviado por correo electrónico. Para recibir un código nuevo, marca \"Reenviar código\" y envía el formulario.",
+        "data": {
+          "code": "Código de verificación",
+          "resend": "Reenviar código"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No se puede conectar con los servidores de hOn. Comprueba tu conexión a internet. ({error_code})",
+      "invalid_auth": "Credenciales no válidas. Comprueba tu correo electrónico y tu contraseña. ({error_code})",
+      "unknown": "Error inesperado. Revisa el registro de Home Assistant. ({error_code})",
+      "invalid_credentials": "Correo electrónico o contraseña no válidos. ({error_code})",
+      "auth_introduce": "No se ha podido iniciar el acceso a hOn. ({error_code})",
+      "auth_login": "Inicio de sesión rechazado: comprueba tu correo electrónico y tu contraseña. ({error_code})",
+      "auth_get_token": "No se ha podido obtener el token de sesión de hOn. ({error_code})",
+      "auth_api_auth": "hOn ha rechazado la autorización de la API. ({error_code})",
+      "mfa_required": "Se necesita un código de verificación para terminar de iniciar sesión. ({error_code})",
+      "mfa_code_invalid": "El código de verificación es incorrecto o ha caducado. Vuelve a introducirlo o pide uno nuevo. ({error_code})",
+      "mfa_send_failed": "No se ha podido enviar el código de verificación. Espera un momento y pulsa Reenviar. ({error_code})",
+      "mfa_service_error": "El servicio de verificación ha tenido un problema temporal. Vuelve a probar el código en un momento. ({error_code})",
+      "mfa_token_after_verify_failed": "Tu código se ha aceptado, pero el inicio de sesión no ha podido terminar. Vuelve a empezar el acceso. ({error_code})",
+      "account_action_required": "Tu contraseña se ha aceptado, pero hOn pide un paso adicional en la cuenta (por ejemplo, establecer una contraseña nueva o aceptar unas condiciones). Inicia sesión en la web o en la app de hOn, completa el paso solicitado y vuelve a intentarlo aquí. ({error_code})",
+      "appliance_list_failed": "No se ha podido obtener la lista de tus electrodomésticos. ({error_code})",
+      "network_timeout": "Se ha agotado el tiempo de espera al contactar con los servidores de hOn. Comprueba tu conexión a internet. ({error_code})",
+      "auth_timeout": "Se ha agotado el tiempo de espera al iniciar sesión en hOn. Los servidores van lentos o se ha cortado tu conexión. Vuelve a intentarlo. ({error_code})",
+      "refresh_timeout": "Se ha agotado el tiempo de espera al renovar la sesión de hOn. Vuelve a intentarlo en un momento. ({error_code})",
+      "dns_failure": "No se han podido resolver los servidores de hOn (DNS). Comprueba tu red y tu DNS. ({error_code})",
+      "tls_failure": "Error de TLS o de certificado al contactar con hOn. Comprueba la fecha y la hora del sistema y la red. ({error_code})",
+      "connection_refused": "No se puede conectar con los servidores de hOn (conexión rechazada, restablecida o inalcanzable). Comprueba tu red y tu cortafuegos. ({error_code})",
+      "rate_limited": "Demasiadas solicitudes a hOn. Espera unos minutos y vuelve a intentarlo. ({error_code})",
+      "server_error": "Los servidores de hOn han devuelto un error. Vuelve a intentarlo más tarde. ({error_code})",
+      "loop_timeout": "Se ha agotado el tiempo de espera de la configuración de hOn. Comprueba tu conexión a internet y vuelve a intentarlo. ({error_code})",
+      "decode_error": "Respuesta ilegible de los servidores de hOn. Vuelve a intentarlo más tarde. ({error_code})"
+    },
+    "abort": {
+      "already_configured": "Esta cuenta hOn ya está configurada.",
+      "reauth_successful": "La reautenticación se ha realizado correctamente.",
+      "reauth_account_mismatch": "Las credenciales nuevas deben pertenecer a la misma cuenta hOn.",
+      "reauth_entry_not_found": "La entrada de configuración ya no existe. Vuelve a añadir la integración.",
+      "mfa_no_challenge": "La sesión de verificación en dos pasos ha caducado. Vuelve a empezar."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones",
+        "data": {
+          "enable_debug": "Activar el registro de depuración",
+          "enable_mqtt_debug": "Activar la depuración de MQTT en tiempo real",
+          "enable_experimental": "Activar entidades experimentales"
+        },
+        "data_description": {
+          "enable_debug": "Sube el nivel de registro de esta integración a DEBUG (inicio de sesión, detección de dispositivos, consultas, comandos). Desactívalo para volver al nivel configurado en Home Assistant. Los mensajes del canal MQTT en tiempo real siguen silenciados mientras su propio interruptor esté desactivado.",
+          "enable_mqtt_debug": "Hace que el canal MQTT en tiempo real sea muy detallado. Normalmente déjalo desactivado; solo afecta al logger MQTT de esta integración, no a las bibliotecas AWS IoT subyacentes (para esas, usa la configuración del logger de Home Assistant).",
+          "enable_experimental": "Añade entidades cuyo significado se basa en pruebas incompletas: pueden ser erróneas, cambiar de nombre y volver a desaparecer. Siguen sin estar disponibles para cualquier lectura que no se haya confirmado. Cambiar esta opción recarga la integración."
+        }
+      }
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Actualizar ahora",
+      "description": "Fuerza una consulta inmediata a la nube para todas las cuentas hOn configuradas. Es el equivalente, utilizable desde automatizaciones, del botón \"Actualizar ahora\" de cada dispositivo: pide a todos los coordinadores cargados que obtengan datos nuevos al momento, en lugar de esperar a la siguiente consulta programada. No tiene opciones y se aplica a toda la integración."
+    },
+    "set_log_level": {
+      "name": "Establecer el nivel de registro de diagnóstico",
+      "description": "Cambia el nivel de registro de la integración Haier hOn y de los loggers del cliente hOn nativo que se usan para diagnosticar el inicio de sesión, la detección de dispositivos, la reautenticación y las consultas. Usa \"debug\" cuando no aparezcan dispositivos y luego vuelve a \"warning\" para reducir los mensajes. No activa los mensajes del canal MQTT en tiempo real: para eso usa el servicio específico set_mqtt_log_level.",
+      "fields": {
+        "level": {
+          "name": "Nivel",
+          "description": "Nivel de registro de diagnóstico que se aplica."
+        }
+      }
+    },
+    "set_mqtt_log_level": {
+      "name": "Establecer el nivel de registro de MQTT",
+      "description": "Cambia el nivel de registro del canal MQTT en tiempo real de hOn. De forma predeterminada, los mensajes de los intentos de reconexión están silenciados (warning). Pon \"debug\" para diagnosticar problemas con las notificaciones en tiempo real y luego \"warning\" para volver a silenciarlos. No es permanente: tras reiniciar Home Assistant vuelve a estar silenciado.",
+      "fields": {
+        "level": {
+          "name": "Nivel",
+          "description": "Nivel de registro que se aplica al canal MQTT en tiempo real de hOn."
+        }
+      }
+    },
+    "set_eco_schedule": {
+      "name": "Establecer franjas eco",
+      "description": "Calentador de agua con bomba de calor: escribe las franjas eco como lo hace la app hOn (primero el esquema, luego los días, luego las franjas; un esquema o unos días sin cambios no se vuelven a enviar), un paso cada vez, cada uno confirmado por el aparato antes del siguiente, unos 15 segundos por paso. Solo en modo Eco, con la opción experimental activada, en las series m7 y m8.",
+      "fields": {
+        "scheme": {
+          "name": "Esquema",
+          "description": "same: las mismas franjas todos los días. different: las franjas de abajo en los días elegidos, las otras franjas en los días restantes."
+        },
+        "days": {
+          "name": "Días",
+          "description": "Solo con different: los días consecutivos, de lunes a domingo, que usan las franjas de abajo."
+        },
+        "windows": {
+          "name": "Franjas",
+          "description": "Hasta 3 franjas escritas HH:MM-HH:MM, minutos 00, 15, 30 o 45. Todos los días con same, los días elegidos con different. Vacío: ninguna franja."
+        },
+        "other_windows": {
+          "name": "Otras franjas",
+          "description": "Solo con different: hasta 3 franjas para los días restantes."
+        }
+      }
+    }
+  },
+  "device": {
+    "diagnostics": {
+      "name": "Diagnóstico de addhOn"
+    },
+    "lc_washer": {
+      "name": "{name} Lavadora"
+    },
+    "lc_dryer": {
+      "name": "{name} Secadora"
+    }
+  },
+  "entity": {
+    "event": {
+      "laundry_cycle": {
+        "name": "Ciclo",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "program_finished": "Programa terminado",
+              "care_started": "Fase de cuidado iniciada",
+              "care_finished": "Fase de cuidado terminada",
+              "cycle_ended": "Ciclo terminado"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "state": {
+        "name": "Estado",
+        "state": {
+          "idle": "Inactivo",
+          "selection": "Selección",
+          "running": "En marcha",
+          "paused": "En pausa",
+          "delayed_start": "Inicio diferido",
+          "delayed_start_running": "Inicio diferido (en curso)",
+          "error": "Error",
+          "finished": "Terminado",
+          "test": "Prueba",
+          "stopped": "Detenido",
+          "keep_fresh": "Mantener fresco"
+        }
+      },
+      "remaining_time": {
+        "name": "Tiempo restante"
+      },
+      "total_washes": {
+        "name": "Ciclos totales"
+      },
+      "total_water": {
+        "name": "Agua total consumida"
+      },
+      "total_energy": {
+        "name": "Energía total consumida"
+      },
+      "current_energy": {
+        "name": "Consumo de energía actual"
+      },
+      "current_water": {
+        "name": "Consumo de agua actual"
+      },
+      "program_name": {
+        "name": "Programa"
+      },
+      "program_phase": {
+        "name": "Fase",
+        "state": {
+          "ready": "Listo",
+          "washing": "Lavado",
+          "rinsing": "Aclarado",
+          "drying": "Secado",
+          "steam": "Vapor",
+          "spinning": "Centrifugado",
+          "weighing": "Pesaje",
+          "rotation_start": "Inicio de rotación",
+          "refresh": "Refrescar",
+          "scheduled": "Programado",
+          "tumbling": "Rotación del tambor",
+          "heating": "Calentamiento"
+        }
+      },
+      "errors": {
+        "name": "Errores"
+      },
+      "anti_crease_time": {
+        "name": "Duración antiarrugas"
+      },
+      "delay_time": {
+        "name": "Retardo de inicio"
+      },
+      "loading_percentage": {
+        "name": "Carga media"
+      },
+      "dry_level": {
+        "name": "Nivel de secado"
+      },
+      "temp_level": {
+        "name": "Nivel de temperatura"
+      },
+      "spin_speed": {
+        "name": "Velocidad de centrifugado"
+      },
+      "wash_temperature": {
+        "name": "Temperatura de lavado"
+      },
+      "dirty_level": {
+        "name": "Nivel de suciedad"
+      },
+      "stain_type": {
+        "name": "Tipo de mancha",
+        "state": {
+          "none": "Ninguna",
+          "wine": "Vino",
+          "grass": "Hierba",
+          "soil": "Tierra",
+          "blood": "Sangre",
+          "milk": "Leche",
+          "cooking_oil": "Aceite de cocina",
+          "tea": "Té",
+          "coffee": "Café",
+          "chocolate": "Chocolate",
+          "lip_gloss": "Brillo de labios",
+          "curry": "Curry",
+          "milk_tea": "Té con leche",
+          "chili_oil": "Aceite de chile",
+          "blue_ink": "Tinta azul",
+          "color_pencil": "Lápiz de color",
+          "shoe_cream": "Betún",
+          "oil_pastel": "Pastel al óleo",
+          "blueberry": "Arándano",
+          "sweat": "Sudor",
+          "egg": "Huevo",
+          "ketchup": "Kétchup",
+          "baby_food": "Comida infantil",
+          "soy_sauce": "Salsa de soja",
+          "bean_paste": "Pasta de soja",
+          "chili_sauce": "Salsa de chile",
+          "fruit": "Fruta"
+        }
+      },
+      "temp_indoor": {
+        "name": "Temperatura interior"
+      },
+      "temp_outdoor": {
+        "name": "Temperatura exterior"
+      },
+      "humidity_indoor": {
+        "name": "Humedad interior"
+      },
+      "compressor_freq": {
+        "name": "Frecuencia del compresor"
+      },
+      "ac_total_energy": {
+        "name": "Energía total del aire acondicionado"
+      },
+      "ac_power": {
+        "name": "Potencia del aire acondicionado"
+      },
+      "pm25": {
+        "name": "PM2.5"
+      },
+      "co2": {
+        "name": "CO2"
+      },
+      "ch2o": {
+        "name": "Formaldehído"
+      },
+      "pm10": {
+        "name": "PM10"
+      },
+      "voc": {
+        "name": "COV"
+      },
+      "co": {
+        "name": "Monóxido de carbono"
+      },
+      "air_quality": {
+        "name": "Calidad del aire"
+      },
+      "water_hardness": {
+        "name": "Dureza del agua"
+      },
+      "eco_index": {
+        "name": "Índice eco"
+      },
+      "water_efficiency": {
+        "name": "Eficiencia del agua"
+      },
+      "water_saving": {
+        "name": "Ahorro de agua"
+      },
+      "current_wash_cycle": {
+        "name": "Ciclo actual"
+      },
+      "remaining_rinses": {
+        "name": "Aclarados restantes"
+      },
+      "detergent_level": {
+        "name": "Dosis de detergente"
+      },
+      "detergent_weight": {
+        "name": "Detergente dosificado"
+      },
+      "softener_weight": {
+        "name": "Suavizante dosificado"
+      },
+      "liquid_detergent_dose": {
+        "name": "Dosis de detergente líquido"
+      },
+      "powder_detergent_dose": {
+        "name": "Dosis de detergente en polvo"
+      },
+      "estimated_weight": {
+        "name": "Peso estimado"
+      },
+      "mean_water_consumption": {
+        "name": "Consumo medio de agua"
+      },
+      "program_duration": {
+        "name": "Duración del programa"
+      },
+      "temp_zone1": {
+        "name": "Temperatura de la zona 1"
+      },
+      "temp_zone2": {
+        "name": "Temperatura de la zona 2"
+      },
+      "temp_zone3": {
+        "name": "Temperatura de la zona 3"
+      },
+      "temp_zone4": {
+        "name": "Temperatura de la zona 4"
+      },
+      "temp_zone5": {
+        "name": "Temperatura de la zona 5"
+      },
+      "temp_zone6": {
+        "name": "Temperatura de la zona 6"
+      },
+      "temp_upper": {
+        "name": "Temperatura de la zona superior"
+      },
+      "temp_lower": {
+        "name": "Temperatura de la zona inferior"
+      },
+      "temp_ambient": {
+        "name": "Temperatura ambiente"
+      },
+      "humidity_ambient": {
+        "name": "Humedad ambiente"
+      },
+      "humidity_zone1": {
+        "name": "Humedad de la zona 1"
+      },
+      "humidity_zone2": {
+        "name": "Humedad de la zona 2"
+      },
+      "temp_cavity": {
+        "name": "Temperatura del horno"
+      },
+      "probe_temp_1": {
+        "name": "Temperatura de la sonda 1"
+      },
+      "probe_temp_2": {
+        "name": "Temperatura de la sonda 2"
+      },
+      "probe_target_temp_1": {
+        "name": "Temperatura objetivo de la sonda 1"
+      },
+      "salt_level": {
+        "name": "Nivel de sal",
+        "state": {
+          "ok": "OK",
+          "low": "Bajo",
+          "critical": "Crítico",
+          "empty": "Vacío"
+        }
+      },
+      "rinse_aid_level": {
+        "name": "Nivel de abrillantador",
+        "state": {
+          "ok": "OK",
+          "low": "Bajo",
+          "critical": "Crítico",
+          "empty": "Vacío"
+        }
+      },
+      "fan_speed": {
+        "name": "Velocidad del ventilador"
+      },
+      "current_power": {
+        "name": "Potencia"
+      },
+      "descaling_cycles": {
+        "name": "Ciclos hasta la descalcificación"
+      },
+      "lifetime_cycles": {
+        "name": "Ciclos totales"
+      },
+      "water_temp": {
+        "name": "Temperatura del agua"
+      },
+      "temp_inlet": {
+        "name": "Temperatura de entrada"
+      },
+      "temp_outlet": {
+        "name": "Temperatura de salida"
+      },
+      "power": {
+        "name": "Potencia"
+      },
+      "water_volume": {
+        "name": "Agua disponible"
+      },
+      "heating_remaining": {
+        "name": "Tiempo hasta el objetivo"
+      },
+      "battery": {
+        "name": "Batería"
+      },
+      "power_mode": {
+        "name": "Potencia de aspiración",
+        "state": {
+          "auto": "Auto",
+          "turbo": "Turbo",
+          "quiet": "Silencioso"
+        }
+      },
+      "last_work_area": {
+        "name": "Última superficie limpiada"
+      },
+      "total_work_area": {
+        "name": "Superficie total limpiada"
+      },
+      "machine_mode": {
+        "name": "Estado",
+        "state": {
+          "idle": "Inactivo",
+          "selection": "Selección",
+          "running": "En marcha",
+          "paused": "En pausa",
+          "delayed_start": "Inicio diferido",
+          "delayed_start_running": "Inicio diferido (en curso)",
+          "error": "Error",
+          "finished": "Terminado",
+          "test": "Prueba",
+          "stopped": "Detenido",
+          "keep_fresh": "Mantener fresco"
+        }
+      },
+      "vacuum_state": {
+        "name": "Estado",
+        "state": {
+          "waiting": "En espera",
+          "auto_cleaning": "Limpieza automática",
+          "spot_cleaning": "Limpieza localizada",
+          "paused": "En pausa",
+          "full_and_go": "Full & Go",
+          "cleaning_completed": "Limpieza completada",
+          "charging": "Cargando"
+        }
+      },
+      "dryer_phase": {
+        "name": "Fase",
+        "state": {
+          "ready": "Listo",
+          "heating": "Calentamiento",
+          "drying": "Secado",
+          "cooling": "Enfriamiento",
+          "rotation": "Rotación"
+        }
+      },
+      "heater_phase": {
+        "name": "Fase",
+        "state": {
+          "ready": "Listo",
+          "heating": "Calentamiento",
+          "holding": "Mantenimiento"
+        }
+      },
+      "target_temp": {
+        "name": "Temperatura objetivo"
+      },
+      "hot_water_available": {
+        "name": "Agua caliente disponible"
+      },
+      "heat_pump_mode": {
+        "name": "Modo",
+        "state": {
+          "auto": "Auto",
+          "eco": "Eco",
+          "electric": "Eléctrico",
+          "vacation": "Vacaciones"
+        }
+      },
+      "heat_pump_state": {
+        "name": "Estado",
+        "state": {
+          "off": "Apagado",
+          "working": "Funcionando",
+          "keep_warm": "Manteniendo el calor",
+          "sterilizing": "Esterilizando",
+          "scheduled": "Programado",
+          "error": "Error",
+          "remote_control_off": "Control remoto desactivado"
+        }
+      },
+      "filter_life": {
+        "name": "Vida útil del filtro"
+      },
+      "filter_cleaning": {
+        "name": "Vida útil del prefiltro"
+      },
+      "total_work_time": {
+        "name": "Tiempo total de funcionamiento"
+      },
+      "pollen_level": {
+        "name": "Nivel de polen"
+      },
+      "air_quality_label": {
+        "name": "Valoración de la calidad del aire (experimental)",
+        "state": {
+          "good": "Buena"
+        }
+      },
+      "debug_status": {
+        "name": "Estado de depuración",
+        "state": {
+          "off": "Desactivado",
+          "integration": "Integración",
+          "mqtt": "MQTT en tiempo real",
+          "full": "Integración + MQTT"
+        }
+      },
+      "integration_log_level": {
+        "name": "Nivel de registro de la integración"
+      },
+      "mqtt_log_level": {
+        "name": "Nivel de registro de MQTT"
+      },
+      "appliances_discovered": {
+        "name": "Electrodomésticos detectados"
+      },
+      "last_refresh": {
+        "name": "Última actualización"
+      },
+      "last_work_time": {
+        "name": "Último tiempo de funcionamiento"
+      },
+      "power_zone1": {
+        "name": "Nivel de potencia de la zona 1"
+      },
+      "power_zone2": {
+        "name": "Nivel de potencia de la zona 2"
+      },
+      "power_zone3": {
+        "name": "Nivel de potencia de la zona 3"
+      },
+      "power_zone4": {
+        "name": "Nivel de potencia de la zona 4"
+      },
+      "power_zone5": {
+        "name": "Nivel de potencia de la zona 5"
+      },
+      "power_zone6": {
+        "name": "Nivel de potencia de la zona 6"
+      },
+      "remaining_time_zone1": {
+        "name": "Tiempo restante de la zona 1"
+      },
+      "remaining_time_zone2": {
+        "name": "Tiempo restante de la zona 2"
+      },
+      "remaining_time_zone3": {
+        "name": "Tiempo restante de la zona 3"
+      },
+      "remaining_time_zone4": {
+        "name": "Tiempo restante de la zona 4"
+      },
+      "remaining_time_zone5": {
+        "name": "Tiempo restante de la zona 5"
+      },
+      "remaining_time_zone6": {
+        "name": "Tiempo restante de la zona 6"
+      },
+      "plate_temp_zone1": {
+        "name": "Temperatura de la placa de la zona 1"
+      },
+      "plate_temp_zone2": {
+        "name": "Temperatura de la placa de la zona 2"
+      },
+      "plate_temp_zone3": {
+        "name": "Temperatura de la placa de la zona 3"
+      },
+      "plate_temp_zone4": {
+        "name": "Temperatura de la placa de la zona 4"
+      },
+      "plate_temp_zone5": {
+        "name": "Temperatura de la placa de la zona 5"
+      },
+      "plate_temp_zone6": {
+        "name": "Temperatura de la placa de la zona 6"
+      },
+      "program_code_zone1": {
+        "name": "Código de programa de la zona 1"
+      },
+      "program_code_zone2": {
+        "name": "Código de programa de la zona 2"
+      },
+      "program_code_zone3": {
+        "name": "Código de programa de la zona 3"
+      },
+      "program_code_zone4": {
+        "name": "Código de programa de la zona 4"
+      },
+      "program_code_zone5": {
+        "name": "Código de programa de la zona 5"
+      },
+      "program_code_zone6": {
+        "name": "Código de programa de la zona 6"
+      },
+      "program_phase_zone1": {
+        "name": "Fase del programa de la zona 1"
+      },
+      "program_phase_zone2": {
+        "name": "Fase del programa de la zona 2"
+      },
+      "program_phase_zone3": {
+        "name": "Fase del programa de la zona 3"
+      },
+      "program_phase_zone4": {
+        "name": "Fase del programa de la zona 4"
+      },
+      "program_phase_zone5": {
+        "name": "Fase del programa de la zona 5"
+      },
+      "program_phase_zone6": {
+        "name": "Fase del programa de la zona 6"
+      },
+      "timer_hh": {
+        "name": "Horas del temporizador"
+      },
+      "timer_mm": {
+        "name": "Minutos del temporizador"
+      },
+      "my_zone_mode": {
+        "name": "Modo My Zone (lectura)",
+        "state": {
+          "zero_fresh": "Fresco a 0 °C",
+          "quick_cool": "Enfriamiento rápido",
+          "chiller": "Enfriador",
+          "cool_drink": "Bebidas frías",
+          "cheese": "Queso",
+          "fruit_and_veg": "Frutas y verduras"
+        }
+      },
+      "eco_window": {
+        "name": "Franja eco"
+      },
+      "compressor_energy": {
+        "name": "Energía del compresor"
+      },
+      "heater_energy": {
+        "name": "Energía de la resistencia eléctrica"
+      },
+      "heat_produced": {
+        "name": "Calor producido"
+      }
+    },
+    "binary_sensor": {
+      "door_open": {
+        "name": "Puerta"
+      },
+      "door_lock": {
+        "name": "Puerta bloqueada"
+      },
+      "pause": {
+        "name": "En pausa"
+      },
+      "auto_detergent": {
+        "name": "Dosificación automática de detergente"
+      },
+      "auto_softener": {
+        "name": "Dosificación automática de suavizante"
+      },
+      "child_lock": {
+        "name": "Bloqueo infantil"
+      },
+      "compressor_heating": {
+        "name": "Calentamiento por compresor"
+      },
+      "electric_heating": {
+        "name": "Calentamiento eléctrico"
+      },
+      "boost": {
+        "name": "Boost"
+      },
+      "sterilization_running": {
+        "name": "Esterilización"
+      },
+      "drum_clean_needed": {
+        "name": "Limpieza del tambor necesaria"
+      },
+      "filter_clean_needed": {
+        "name": "Limpieza del filtro necesaria"
+      },
+      "dry_clean_needed": {
+        "name": "Limpieza del condensador necesaria"
+      },
+      "water_tank_full": {
+        "name": "Depósito de agua lleno"
+      },
+      "connectivity": {
+        "name": "Conectividad"
+      },
+      "remote_control": {
+        "name": "Control remoto"
+      },
+      "preheat": {
+        "name": "Precalentamiento"
+      },
+      "probe_connected_1": {
+        "name": "Sonda 1 conectada"
+      },
+      "extra_dry": {
+        "name": "Secado extra en uso"
+      },
+      "half_load": {
+        "name": "Media carga en uso"
+      },
+      "auto_open_door": {
+        "name": "Apertura automática de la puerta en uso"
+      },
+      "eco_express": {
+        "name": "Eco express en uso"
+      },
+      "add_dish": {
+        "name": "Se puede añadir vajilla"
+      },
+      "keep_fresh": {
+        "name": "Mantener fresco"
+      },
+      "night_wash": {
+        "name": "Lavado nocturno"
+      },
+      "steam": {
+        "name": "Vapor"
+      },
+      "door_zone1": {
+        "name": "Puerta de la zona 1"
+      },
+      "door2_zone1": {
+        "name": "Puerta 2 de la zona 1"
+      },
+      "door_zone2": {
+        "name": "Puerta de la zona 2"
+      },
+      "door_zone3": {
+        "name": "Puerta de la zona 3"
+      },
+      "door_zone4": {
+        "name": "Puerta de la zona 4"
+      },
+      "door_cavity1": {
+        "name": "Puerta de la cavidad 1"
+      },
+      "door_cavity2": {
+        "name": "Puerta de la cavidad 2"
+      },
+      "ice_maker": {
+        "name": "Máquina de hielo"
+      },
+      "ice_box_full": {
+        "name": "Depósito de hielo lleno"
+      },
+      "energy_saving": {
+        "name": "Ahorro de energía"
+      },
+      "quick_cool": {
+        "name": "Superenfriamiento (lectura)"
+      },
+      "quick_freeze": {
+        "name": "Supercongelación (lectura)"
+      },
+      "auto_set": {
+        "name": "Ajuste automático (lectura)"
+      },
+      "holiday_mode": {
+        "name": "Modo vacaciones (lectura)"
+      },
+      "filter_change": {
+        "name": "Cambio de filtro"
+      },
+      "ch2o_cleaning": {
+        "name": "Limpieza de formaldehído"
+      },
+      "light": {
+        "name": "Luz"
+      },
+      "presence": {
+        "name": "Presencia"
+      },
+      "pan_zone1": {
+        "name": "Recipiente en la zona 1"
+      },
+      "pan_zone2": {
+        "name": "Recipiente en la zona 2"
+      },
+      "pan_zone3": {
+        "name": "Recipiente en la zona 3"
+      },
+      "pan_zone4": {
+        "name": "Recipiente en la zona 4"
+      },
+      "pan_zone5": {
+        "name": "Recipiente en la zona 5"
+      },
+      "pan_zone6": {
+        "name": "Recipiente en la zona 6"
+      },
+      "indicator_light": {
+        "name": "Piloto indicador"
+      },
+      "eco_active": {
+        "name": "Eco activo"
+      },
+      "problem": {
+        "name": "Problema"
+      },
+      "co_alarm": {
+        "name": "Indicación de monóxido de carbono (experimental, no es un detector certificado)"
+      },
+      "update_ok": {
+        "name": "Actualización OK"
+      },
+      "filter_cleaning": {
+        "name": "Limpieza del filtro"
+      },
+      "running": {
+        "name": "En marcha"
+      },
+      "zone_on_zone1": {
+        "name": "Zona 1 encendida"
+      },
+      "zone_on_zone2": {
+        "name": "Zona 2 encendida"
+      },
+      "zone_on_zone3": {
+        "name": "Zona 3 encendida"
+      },
+      "zone_on_zone4": {
+        "name": "Zona 4 encendida"
+      },
+      "zone_on_zone5": {
+        "name": "Zona 5 encendida"
+      },
+      "zone_on_zone6": {
+        "name": "Zona 6 encendida"
+      },
+      "hot_zone1": {
+        "name": "Zona 1 caliente"
+      },
+      "hot_zone2": {
+        "name": "Zona 2 caliente"
+      },
+      "hot_zone3": {
+        "name": "Zona 3 caliente"
+      },
+      "hot_zone4": {
+        "name": "Zona 4 caliente"
+      },
+      "hot_zone5": {
+        "name": "Zona 5 caliente"
+      },
+      "hot_zone6": {
+        "name": "Zona 6 caliente"
+      },
+      "error_zone1": {
+        "name": "Error de la zona 1"
+      },
+      "error_zone2": {
+        "name": "Error de la zona 2"
+      },
+      "error_zone3": {
+        "name": "Error de la zona 3"
+      },
+      "error_zone4": {
+        "name": "Error de la zona 4"
+      },
+      "error_zone5": {
+        "name": "Error de la zona 5"
+      },
+      "error_zone6": {
+        "name": "Error de la zona 6"
+      },
+      "combi_mode_zone1": {
+        "name": "Zona 1 unida"
+      },
+      "combi_mode_zone2": {
+        "name": "Zona 2 unida"
+      },
+      "combi_mode_zone3": {
+        "name": "Zona 3 unida"
+      },
+      "combi_mode_zone4": {
+        "name": "Zona 4 unida"
+      },
+      "combi_mode_zone5": {
+        "name": "Zona 5 unida"
+      },
+      "combi_mode_zone6": {
+        "name": "Zona 6 unida"
+      },
+      "vacation_active": {
+        "name": "Modo vacaciones"
+      },
+      "defrost": {
+        "name": "Descongelación"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      },
+      "sterilization_schedule": {
+        "name": "Esterilización programada"
+      },
+      "sleep": {
+        "name": "Modo noche"
+      },
+      "mute": {
+        "name": "Modo silencioso"
+      },
+      "eco": {
+        "name": "Sonido de las teclas"
+      },
+      "eco_mode": {
+        "name": "Modo ECO"
+      },
+      "rapid": {
+        "name": "Rápido"
+      },
+      "health": {
+        "name": "Health"
+      },
+      "self_clean": {
+        "name": "Autolimpieza"
+      },
+      "self_clean_56": {
+        "name": "Autolimpieza 56°C"
+      },
+      "display": {
+        "name": "Pantalla"
+      },
+      "light": {
+        "name": "Luz"
+      },
+      "ten_degree_heating": {
+        "name": "Calefacción a 10°C"
+      },
+      "child_lock": {
+        "name": "Bloqueo infantil"
+      },
+      "touch_tone": {
+        "name": "Sonido de las teclas"
+      },
+      "human_sensing": {
+        "name": "Sensor de presencia"
+      },
+      "electric_heating": {
+        "name": "Calentamiento eléctrico"
+      },
+      "fresh_air": {
+        "name": "Aire fresco"
+      },
+      "half_degree": {
+        "name": "Medio grado"
+      },
+      "energy_saving": {
+        "name": "Ahorro de energía"
+      },
+      "extra_rinse_1": {
+        "name": "Aclarado extra 1"
+      },
+      "extra_rinse_2": {
+        "name": "Aclarado extra 2"
+      },
+      "extra_rinse_3": {
+        "name": "Aclarado extra 3"
+      },
+      "acquaplus": {
+        "name": "Acqua Plus"
+      },
+      "prewash": {
+        "name": "Prelavado"
+      },
+      "hygiene": {
+        "name": "Higiene extra"
+      },
+      "anticrease": {
+        "name": "Antiarrugas"
+      },
+      "anti_crease_status": {
+        "name": "Antiarrugas"
+      },
+      "good_night": {
+        "name": "Buenas noches"
+      },
+      "night_wash": {
+        "name": "Buenas noches"
+      },
+      "silent_mode": {
+        "name": "Modo silencioso"
+      },
+      "soak_prewash": {
+        "name": "Prelavado"
+      },
+      "fast_mode": {
+        "name": "Lavado rápido"
+      },
+      "intensive_mode": {
+        "name": "Intensivo"
+      },
+      "sterilization": {
+        "name": "Esterilización"
+      },
+      "tumbling": {
+        "name": "Rotación del tambor"
+      },
+      "permanent_press": {
+        "name": "Mantener fresco"
+      },
+      "anti_crease_time": {
+        "name": "Duración antiarrugas"
+      },
+      "best_ironing": {
+        "name": "Planchado fácil"
+      },
+      "pause": {
+        "name": "Pausa"
+      },
+      "debug_logging": {
+        "name": "Registro de depuración"
+      },
+      "mqtt_realtime_debug": {
+        "name": "Depuración de MQTT en tiempo real"
+      },
+      "delay_timer": {
+        "name": "Temporizador de apagado"
+      },
+      "power": {
+        "name": "Encendido"
+      },
+      "auto_set": {
+        "name": "Ajuste automático"
+      },
+      "super_cool": {
+        "name": "Superenfriamiento"
+      },
+      "super_freeze": {
+        "name": "Supercongelación"
+      },
+      "holiday_mode": {
+        "name": "Modo vacaciones"
+      },
+      "eco_express": {
+        "name": "Eco express"
+      },
+      "half_load": {
+        "name": "Media carga"
+      },
+      "extra_dry": {
+        "name": "Secado extra"
+      },
+      "intensive": {
+        "name": "Intensivo plus"
+      },
+      "auto_open_door": {
+        "name": "Apertura automática de la puerta"
+      },
+      "tabs": {
+        "name": "Pastillas 3 en 1"
+      }
+    },
+    "number": {
+      "target_temp_zone1": {
+        "name": "Temperatura objetivo de la zona 1"
+      },
+      "target_temp_zone2": {
+        "name": "Temperatura objetivo de la zona 2"
+      },
+      "target_temp_zone3": {
+        "name": "Temperatura objetivo de la zona 3"
+      },
+      "target_temp_zone4": {
+        "name": "Temperatura objetivo de la zona 4"
+      },
+      "target_temp_upper": {
+        "name": "Temperatura objetivo de la zona superior"
+      },
+      "target_temp_lower": {
+        "name": "Temperatura objetivo de la zona inferior"
+      },
+      "target_temp": {
+        "name": "Temperatura objetivo"
+      },
+      "target_temp_oven": {
+        "name": "Temperatura del horno"
+      },
+      "delay_time": {
+        "name": "Inicio diferido"
+      },
+      "main_wash_time": {
+        "name": "Intensidad de lavado"
+      },
+      "aroma_time_on": {
+        "name": "Tiempo de aroma activado (experimental)"
+      },
+      "aroma_time_off": {
+        "name": "Tiempo de aroma desactivado (experimental)"
+      },
+      "delay_off_time": {
+        "name": "Retardo de apagado"
+      },
+      "sterilization_interval": {
+        "name": "Intervalo de esterilización"
+      },
+      "sterilization_temperature": {
+        "name": "Temperatura de esterilización"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Programa"
+      },
+      "aroma": {
+        "name": "Aroma",
+        "state": {
+          "off": "Desactivado",
+          "soft": "Suave",
+          "mid": "Medio",
+          "h_biotics": "H-Biotics",
+          "custom": "Personalizado"
+        }
+      },
+      "panel_light": {
+        "name": "Luz del panel",
+        "state": {
+          "off": "Apagada",
+          "low": "Baja",
+          "high": "Alta"
+        }
+      },
+      "ref_program": {
+        "name": "Programa",
+        "state": {
+          "off": "Desactivado",
+          "holiday": "Vacaciones",
+          "super_cool": "Superenfriamiento",
+          "super_freeze": "Supercongelación",
+          "auto_set": "Ajuste automático",
+          "quick_cool": "Enfriamiento rápido",
+          "zero_fresh": "Cero grados",
+          "fruit_and_veg": "Frutas y verduras",
+          "soft_freeze": "Congelación suave",
+          "iot_daily_use": "Uso diario",
+          "iot_extra_cold": "Frío extra",
+          "iot_extra_cold_water": "Frío extra (agua)",
+          "iot_extra_ice": "Hielo extra",
+          "iot_high_efficiency": "Alta eficiencia",
+          "iot_special_food_core": "Alimentos especiales"
+        }
+      },
+      "my_zone_mode": {
+        "name": "Modo My Zone",
+        "state": {
+          "zero_fresh": "Fresco a 0 °C",
+          "quick_cool": "Enfriamiento rápido",
+          "fruit_and_veg": "Frutas y verduras"
+        }
+      },
+      "spin_speed": {
+        "name": "Velocidad de centrifugado"
+      },
+      "wash_temp": {
+        "name": "Temperatura"
+      },
+      "dry_level": {
+        "name": "Nivel de secado",
+        "state": {
+          "extra_dry": "Secado extra",
+          "cupboard": "Listo para guardar",
+          "iron_dry": "Listo para planchar",
+          "hang_dry": "Listo para tender",
+          "smart_dry": "Secado inteligente",
+          "wool_dry": "Secado de lana",
+          "ready_to_wear": "Listo para usar",
+          "no_dry": "Sin secado"
+        }
+      },
+      "dry_time": {
+        "name": "Tiempo de secado",
+        "state": {
+          "10": "10 min",
+          "15": "15 min",
+          "20": "20 min",
+          "25": "25 min",
+          "30": "30 min",
+          "35": "35 min",
+          "40": "40 min",
+          "45": "45 min",
+          "50": "50 min",
+          "55": "55 min",
+          "59": "59 min",
+          "60": "60 min",
+          "70": "70 min",
+          "75": "75 min",
+          "80": "80 min",
+          "90": "90 min",
+          "95": "95 min",
+          "100": "100 min",
+          "105": "105 min",
+          "110": "110 min",
+          "120": "120 min",
+          "130": "130 min",
+          "135": "135 min",
+          "140": "140 min",
+          "150": "150 min",
+          "160": "160 min",
+          "170": "170 min",
+          "180": "180 min",
+          "190": "190 min",
+          "200": "200 min",
+          "210": "210 min",
+          "220": "220 min"
+        }
+      },
+      "temp_level": {
+        "name": "Nivel de temperatura",
+        "state": {
+          "minimum": "Mínimo",
+          "low": "Bajo",
+          "medium": "Medio",
+          "high": "Alto"
+        }
+      },
+      "dirty_level": {
+        "name": "Nivel de suciedad",
+        "state": {
+          "little": "Ligero",
+          "normal": "Normal",
+          "very": "Intenso"
+        }
+      },
+      "steam_level": {
+        "name": "Nivel de vapor",
+        "state": {
+          "no_steam": "Sin vapor",
+          "cotton": "Algodón",
+          "delicate": "Delicado",
+          "synthetic": "Sintético"
+        }
+      },
+      "rinse_iterations": {
+        "name": "Número de aclarados"
+      },
+      "stain_type": {
+        "name": "Tipo de mancha",
+        "state": {
+          "none": "Ninguna",
+          "wine": "Vino",
+          "grass": "Hierba",
+          "soil": "Tierra",
+          "blood": "Sangre",
+          "milk": "Leche",
+          "cooking_oil": "Aceite de cocina",
+          "tea": "Té",
+          "coffee": "Café",
+          "chocolate": "Chocolate",
+          "lip_gloss": "Brillo de labios",
+          "curry": "Curry",
+          "milk_tea": "Té con leche",
+          "chili_oil": "Aceite de chile",
+          "blue_ink": "Tinta azul",
+          "color_pencil": "Lápiz de color",
+          "shoe_cream": "Betún",
+          "oil_pastel": "Pastel al óleo",
+          "blueberry": "Arándano",
+          "sweat": "Sudor",
+          "egg": "Huevo",
+          "ketchup": "Kétchup",
+          "baby_food": "Comida infantil",
+          "soy_sauce": "Salsa de soja",
+          "bean_paste": "Pasta de soja",
+          "chili_sauce": "Salsa de chile",
+          "fruit": "Fruta"
+        }
+      },
+      "fan_direction_vertical": {
+        "name": "Dirección vertical del aire",
+        "state": {
+          "position_2": "Posición 2",
+          "position_4": "Posición 4",
+          "position_5": "Posición 5",
+          "position_6": "Posición 6",
+          "position_7": "Posición 7",
+          "swing": "Oscilación"
+        }
+      },
+      "fan_direction_horizontal": {
+        "name": "Dirección horizontal del aire",
+        "state": {
+          "position_0": "Posición 0",
+          "position_3": "Posición 3",
+          "position_4": "Posición 4",
+          "position_5": "Posición 5",
+          "position_6": "Posición 6",
+          "swing": "Oscilación"
+        }
+      },
+      "power_limit": {
+        "name": "Límite de potencia absorbida",
+        "state": {
+          "no_limit": "Sin límite",
+          "kw_2_5": "2,5 kW",
+          "kw_3_5": "3,5 kW",
+          "kw_4_5": "4,5 kW",
+          "kw_5_5": "5,5 kW",
+          "kw_6_5": "6,5 kW",
+          "kw_2_0": "2,0 kW",
+          "kw_3_0": "3,0 kW",
+          "kw_6_8": "6,8 kW",
+          "kw_7_2": "7,2 kW"
+        }
+      },
+      "diverter_level": {
+        "name": "Cesta de lavado",
+        "state": {
+          "off": "Desactivado",
+          "upper": "Cesta superior",
+          "lower": "Cesta inferior",
+          "both": "Ambas cestas"
+        }
+      }
+    },
+    "button": {
+      "start_program": {
+        "name": "Iniciar programa"
+      },
+      "stop_program": {
+        "name": "Detener programa"
+      },
+      "ref_preset_iot_daily_use": {
+        "name": "Aplicar uso diario"
+      },
+      "ref_preset_iot_extra_cold": {
+        "name": "Aplicar frío extra"
+      },
+      "ref_preset_iot_extra_cold_water": {
+        "name": "Aplicar frío extra (agua)"
+      },
+      "ref_preset_iot_extra_ice": {
+        "name": "Aplicar hielo extra"
+      },
+      "ref_preset_iot_high_efficiency": {
+        "name": "Aplicar alta eficiencia"
+      },
+      "ref_preset_iot_special_food_core": {
+        "name": "Aplicar alimentos especiales"
+      },
+      "force_refresh": {
+        "name": "Actualizar ahora"
+      },
+      "reset_debug": {
+        "name": "Restablecer depuración"
+      },
+      "vacation_clear": {
+        "name": "Cancelar vacaciones"
+      }
+    },
+    "fan": {
+      "purifier": {
+        "name": "Purificador"
+      },
+      "hood": {
+        "name": "Campana"
+      }
+    },
+    "water_heater": {
+      "heat_pump_water_heater": {
+        "name": "Calentador de agua",
+        "state": {
+          "heat_pump": "Auto",
+          "eco": "Eco",
+          "electric": "Eléctrico",
+          "off": "Apagado"
+        }
+      }
+    },
+    "date": {
+      "vacation_start": {
+        "name": "Inicio de las vacaciones"
+      },
+      "vacation_end": {
+        "name": "Fin de las vacaciones"
+      }
+    },
+    "time": {
+      "sterilization_time": {
+        "name": "Hora de la esterilización"
+      }
+    }
+  },
+  "exceptions": {
+    "appliance_or_client_unavailable": {
+      "message": "El electrodoméstico o el cliente no está disponible."
+    },
+    "aroma_custom_not_active": {
+      "message": "Los tiempos del aroma solo se pueden cambiar mientras está en marcha el modo de aroma personalizado."
+    },
+    "command_error": {
+      "message": "El comando ha fallado: {error}"
+    },
+    "command_rejected": {
+      "message": "El servicio hOn no ha aceptado el comando."
+    },
+    "hpwh_boost_at_target": {
+      "message": "El boost no puede iniciarse: el agua ya está a la temperatura establecida."
+    },
+    "hpwh_set_temperature_operation_mode": {
+      "message": "Establece el modo con set_operation_mode y después la temperatura."
+    },
+    "hpwh_sterilization_running": {
+      "message": "No disponible mientras está en marcha el ciclo antilegionela."
+    },
+    "hpwh_switch_on_first": {
+      "message": "Enciende primero el calentador de agua."
+    },
+    "hpwh_unavailable": {
+      "message": "El calentador de agua no acepta comandos en este momento: comprueba los errores y el control remoto en su panel."
+    },
+    "hpwh_vacation_active": {
+      "message": "No disponible mientras el modo vacaciones está activado."
+    },
+    "invalid_setpoint": {
+      "message": "El valor {value} no está permitido (permitidos: {allowed})."
+    },
+    "program_not_found": {
+      "message": "No se ha encontrado el programa \"{program}\"."
+    },
+    "program_not_supported": {
+      "message": "Este dispositivo no admite el programa \"{program}\"."
+    },
+    "setpoint_cleared_modes": {
+      "message": "El aparato estaba eligiendo esta temperatura, así que se han desactivado los modos activos. Vuelve a establecer la temperatura."
+    },
+    "setpoint_owned_by_mode": {
+      "message": "Hay un modo en marcha y el aparato está eligiendo esta temperatura. Este aparato no permite desactivar ese modo a distancia: usa el panel del aparato."
+    },
+    "purifier_not_running": {
+      "message": "Para cambiar esto, hay que confirmar que el purificador está en marcha."
+    },
+    "refresh_after_command_failed": {
+      "message": "No se han podido actualizar los datos después del comando."
+    },
+    "refresh_after_command_failed_error": {
+      "message": "No se han podido actualizar los datos después del comando: {error}"
+    },
+    "swing_not_supported": {
+      "message": "Este dispositivo no admite la oscilación vertical."
+    },
+    "swing_position_not_allowed": {
+      "message": "La posición de oscilación {position} no está permitida (permitidas: {allowed})."
+    },
+    "speed_not_supported": {
+      "message": "Este purificador funciona con modos fijos y no tiene velocidad de ventilador. Elige un modo preestablecido en lugar de un porcentaje."
+    },
+    "vacation_dates_read_only": {
+      "message": "Las fechas de las vacaciones solo se pueden cambiar con la opción experimental activada."
+    },
+    "sterilization_time_read_only": {
+      "message": "La hora de la esterilización solo se puede cambiar con la opción experimental activada."
+    },
+    "hpwh_write_not_supported": {
+      "message": "Este calentador de agua no acepta este ajuste desde Home Assistant: su serie o su esquema de comandos no es compatible."
+    },
+    "hpwh_vacation_dates_order": {
+      "message": "Las vacaciones deben terminar después del día en que empiezan."
+    },
+    "hpwh_sterilization_unreadable": {
+      "message": "No se pueden leer los ajustes actuales de esterilización, así que no se pueden reenviar sin cambios: vuelve a intentarlo después de la próxima actualización."
+    },
+    "hpwh_eco_first": {
+      "message": "Pon primero el calentador de agua en Eco."
+    },
+    "hpwh_eco_days_invalid": {
+      "message": "Con franjas distintas por día, elige uno o varios días consecutivos, de lunes a domingo."
+    },
+    "hpwh_eco_different_only": {
+      "message": "Los días y las otras franjas solo se aplican al esquema different."
+    },
+    "hpwh_eco_window_invalid": {
+      "message": "La franja {window} no es válida: escribe HH:MM-HH:MM, minutos 00, 15, 30 o 45, con el final después del inicio y sin solaparse con otra franja."
+    },
+    "hpwh_eco_too_many_windows": {
+      "message": "Como máximo 3 franjas por grupo."
+    },
+    "hpwh_eco_step_not_applied": {
+      "message": "El calentador de agua no ha aplicado el paso {step} de {steps} de las franjas eco; los pasos siguientes no se han enviado."
+    }
+  },
+  "issues": {
+    "inventory_changed": {
+      "title": "Los electrodomésticos de tu cuenta hOn han cambiado",
+      "description": "Desde la última vez que se cargó esta integración, la lista de electrodomésticos de tu cuenta hOn ha cambiado: {added} añadidos, {removed} eliminados, {updated} con un firmware o una serie nuevos.\n\nRecarga la integración (Ajustes > Dispositivos y servicios > Haier hOn > Recargar) para aplicar el cambio. Este aviso desaparece solo después de recargar, o si la lista vuelve a estar como antes."
+    },
+    "ref_program_select_replaced": {
+      "title": "Se ha sustituido el desplegable de programas del frigorífico",
+      "description": "Se ha eliminado el desplegable único de programas de tu frigorífico (`select.…_ref_program`), porque el aparato no funciona así: Superenfriamiento, Supercongelación, Ajuste automático y Vacaciones son cuatro ajustes independientes que pueden estar activos a la vez, y al desactivar uno se desactivaban también los otros tres.\n\nAhora son cuatro interruptores. El cajón My Zone tiene su propio selector de modo, y cada preajuste descargado tiene un botón que lo envía.\n\n**Cualquier automatización o script que llamara a `select.select_option` en la entidad antigua debe actualizarse.** No dará ningún error: Home Assistant responde a una llamada a una entidad que ya no existe con un aviso en el registro y una llamada de servicio correcta, así que la automatización sigue ejecutándose sin hacer nada.\n\nDescarta este aviso cuando lo hayas comprobado."
+    }
+  }
+}
