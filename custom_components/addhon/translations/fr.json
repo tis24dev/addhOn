@@ -1555,7 +1555,7 @@
         "step": {
           "confirm": {
             "title": "Recharger l'intégration",
-            "description": "Depuis le dernier chargement de l'intégration, la liste des appareils de votre compte hOn a changé : {added} ajoutés, {removed} retirés, {updated} avec un nouveau firmware ou une nouvelle série.\n\nValidez pour recharger l'intégration et prendre en compte le changement. Cet avis disparaît aussi de lui-même si la liste redevient comme avant."
+            "description": "Depuis le dernier chargement de l'intégration, la liste des appareils de votre compte hOn a changé : {added} ajoutés, {removed} retirés, {updated} avec un nouveau firmware ou une nouvelle série.\n\nValidez pour recharger l'intégration et prendre en compte le changement. D'ici là, les appareils retirés du compte ne sont plus interrogés et apparaissent indisponibles. Cet avis disparaît aussi de lui-même si la liste redevient comme avant."
           }
         }
       }

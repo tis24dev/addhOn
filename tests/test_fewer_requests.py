@@ -12,7 +12,8 @@ Every appliance cost three GETs a minute: its context, its statistics and its
   the statistics either;
 - B7-3: after a command only the commanded appliance's context is read (its zone
   clones too), and published as a push is; the whole refresh stays for its failures;
-- B7-6: the first poll does not read again a context the setup read under 60 s ago.
+- B7-6: the first poll does not read again a context the setup read under 60 s ago;
+- C2-3: an appliance the confirmed account list no longer holds is not polled.
 """
 from __future__ import annotations
 
@@ -486,6 +487,112 @@ class RefreshAfterCommandEntityTest(unittest.TestCase):
         del coordinator.publish_snapshot
         asyncio.run(self._entity(coordinator)._async_request_command_refresh())
         self.assertEqual(1, coordinator.refreshes)
+
+
+class RetiredApplianceTest(unittest.TestCase):
+    """C2-3: an appliance gone from the account costs no request and no WARNING."""
+
+    def setUp(self) -> None:
+        self.clouds = _Clouds()
+        self.one = self.clouds.appliance("m1")
+        self.gone = self.clouds.appliance("m2")
+        self.client = _client([self.one, self.gone])
+        self.client._hon_instance = self.client._api
+        self.client._first_poll_done = True
+        self.polled: list[str] = []
+        self.client._update_appliance_sync = lambda app: self.polled.append(app.unique_id)
+
+    def _poll(self) -> dict:
+        return asyncio.run(self.client.async_get_appliances_data())
+
+    def test_a_retired_appliance_is_not_polled_nor_published(self) -> None:
+        self.client.retire_appliances({"m2"})
+        with self.assertNoLogs("custom_components.addhon.hon_client", level="WARNING"):
+            data = self._poll()
+        self.assertEqual(["m1"], self.polled)
+        self.assertEqual({"m1"}, set(data))
+        self.assertEqual({"m1"}, set(self.client.build_realtime_snapshot()))
+        self.assertIsNone(self.client.refresh_after_command_sync("m2"))
+
+    def test_the_retirement_is_logged_once(self) -> None:
+        with self.assertLogs("custom_components.addhon.hon_client", level="WARNING") as logs:
+            self.client.retire_appliances({"m2"})
+        self.assertEqual(1, len(logs.records))
+        with self.assertNoLogs("custom_components.addhon.hon_client", level="WARNING"):
+            self.client.retire_appliances({"m2"})
+            self._poll()
+            self._poll()
+
+    def test_back_in_the_list_it_is_polled_again(self) -> None:
+        self.client.retire_appliances({"m2"})
+        self.client.retire_appliances(frozenset())
+        self._poll()
+        self.assertEqual(["m1", "m2"], self.polled)
+
+    def test_zone_clones_retire_with_their_mac(self) -> None:
+        clones = [self.clouds.appliance("wc", zone=zone) for zone in (1, 0)]
+        client = _client([self.one, *clones])
+        client._first_poll_done = True
+        polled: list[str] = []
+        client._update_appliance_sync = lambda app: polled.append(app.unique_id)
+        client.retire_appliances({"wc"})
+        asyncio.run(client.async_get_appliances_data())
+        self.assertEqual(["m1"], polled)
+
+
+class InventoryRetireWiringTest(unittest.TestCase):
+    """The inventory check hands the confirmed removals to the client."""
+
+    def test_the_confirmed_list_retires_and_the_baseline_restores(self) -> None:
+        from unittest import mock
+
+        from custom_components import addhon
+        from custom_components.addhon.client.inventory import inventory_signature
+
+        def module(name):
+            found = sys.modules.get(name)
+            if found is None:
+                found = sys.modules[name] = types.ModuleType(name)
+            return found
+
+        ir = module("homeassistant.helpers.issue_registry")
+        ir.IssueSeverity = getattr(
+            ir, "IssueSeverity", type("IssueSeverity", (), {"WARNING": "warning"})
+        )
+        module("homeassistant.helpers").issue_registry = ir
+        event = module("homeassistant.helpers.event")
+        checks: list = []
+        baseline = inventory_signature([{"macAddress": "A"}, {"macAddress": "B"}])
+        without_b = inventory_signature([{"macAddress": "A"}])
+        reads = [without_b, without_b, baseline]
+        retired: list = []
+
+        class Hass:
+            async def async_add_executor_job(self, job):
+                return job()
+
+        client = types.SimpleNamespace(
+            inventory_signature=baseline,
+            read_inventory_signature=lambda: reads.pop(0),
+            retire_appliances=lambda macs: retired.append(set(macs)),
+        )
+        entry = types.SimpleNamespace(entry_id="E1", async_on_unload=lambda unsub: None)
+        with (
+            mock.patch.object(ir, "async_delete_issue", lambda *a, **k: None, create=True),
+            mock.patch.object(ir, "async_create_issue", lambda *a, **k: None, create=True),
+            mock.patch.object(
+                event, "async_track_time_interval",
+                lambda hass, action, interval: checks.append(action) or (lambda: None),
+                create=True,
+            ),
+        ):
+            addhon._start_inventory_watch(Hass(), entry, client)
+            asyncio.run(checks[0](None))
+            self.assertEqual([], retired)  # one read is not a confirmation
+            asyncio.run(checks[0](None))
+            self.assertEqual([{"B"}], retired)
+            asyncio.run(checks[0](None))
+            self.assertEqual([{"B"}, set()], retired)
 
 
 if __name__ == "__main__":

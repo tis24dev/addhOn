@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **An appliance removed from the hOn account is no longer polled**: it kept costing
+  requests every minute, with a "Partial update" warning in the log each time. Once
+  the account's appliance list confirms it is gone (two reads in a row, six hours
+  apart), it is no longer read, its entities show as unavailable, and one warning says
+  so. A reload, or the appliance coming back to the account, ends it.
 - **The changed-appliances notice reloads the integration for you**: the Repairs notice
   raised when appliances are added to, removed from or updated on the hOn account only
   told you to find the Reload menu. It can now be fixed from the Repairs page: one

@@ -1555,7 +1555,7 @@
         "step": {
           "confirm": {
             "title": "Ricarica l'integrazione",
-            "description": "Dall'ultimo caricamento dell'integrazione l'elenco degli apparecchi del tuo account hOn è cambiato: {added} aggiunti, {removed} rimossi, {updated} con firmware o serie nuovi.\n\nConferma per ricaricare l'integrazione e vedere il cambiamento. Questo avviso sparisce da solo anche se l'elenco torna com'era."
+            "description": "Dall'ultimo caricamento dell'integrazione l'elenco degli apparecchi del tuo account hOn è cambiato: {added} aggiunti, {removed} rimossi, {updated} con firmware o serie nuovi.\n\nConferma per ricaricare l'integrazione e vedere il cambiamento. Fino ad allora gli apparecchi tolti dall'account non vengono più letti e risultano non disponibili. Questo avviso sparisce da solo anche se l'elenco torna com'era."
           }
         }
       }

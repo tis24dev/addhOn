@@ -59,6 +59,19 @@ class WatchTest(unittest.TestCase):
         self.assertIsNone(self.watch.observe(one))
         self.assertIsNone(self.watch.observe(two))
 
+    def test_removed_names_the_macs_of_a_confirmed_list_only(self) -> None:
+        # C2-3: the appliances that stop being polled.
+        new = inventory.inventory_signature([_entry("A", fw="2.0"), _entry("C")])
+        self.assertEqual(frozenset(), self.watch.removed)
+        self.watch.observe(new)
+        self.assertEqual(frozenset(), self.watch.removed)  # not confirmed yet
+        self.watch.observe(new)
+        self.assertEqual(frozenset({"B"}), self.watch.removed)
+        self.watch.observe(inventory.inventory_signature([_entry("A")]))
+        self.assertEqual(frozenset({"B"}), self.watch.removed)  # unconfirmed: unchanged
+        self.watch.observe(dict(self.base))
+        self.assertEqual(frozenset(), self.watch.removed)
+
 
 
 def _module(name: str) -> types.ModuleType:

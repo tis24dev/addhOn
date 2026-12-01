@@ -1555,7 +1555,7 @@
         "step": {
           "confirm": {
             "title": "Reload the integration",
-            "description": "Since this integration was last loaded, the appliance list of your hOn account changed: {added} added, {removed} removed, {updated} with a new firmware or series.\n\nSubmit to reload the integration and pick up the change. This notice also clears itself if the list goes back to how it was."
+            "description": "Since this integration was last loaded, the appliance list of your hOn account changed: {added} added, {removed} removed, {updated} with a new firmware or series.\n\nSubmit to reload the integration and pick up the change. Until then, appliances removed from the account are no longer read and show as unavailable. This notice also clears itself if the list goes back to how it was."
           }
         }
       }

@@ -1413,7 +1413,7 @@
         "step": {
           "confirm": {
             "title": "Recarregar a integração",
-            "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nConfirme para recarregar a integração e aplicar a mudança. Este aviso também desaparece sozinho se a lista voltar ao que era."
+            "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nConfirme para recarregar a integração e aplicar a mudança. Até lá, os aparelhos removidos da conta deixam de ser consultados e aparecem como indisponíveis. Este aviso também desaparece sozinho se a lista voltar ao que era."
           }
         }
       }

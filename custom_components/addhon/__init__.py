@@ -815,6 +815,11 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
         changes = watch.observe(current)
         if changes is None:
             return
+        # C2-3: an appliance the confirmed list no longer holds is not polled any more
+        # (an empty set, the list back to the setup's, polls them again).
+        retire = getattr(hon_client, "retire_appliances", None)
+        if callable(retire):
+            retire(watch.removed)
         if not changes:
             ir.async_delete_issue(hass, DOMAIN, issue_id)
             return

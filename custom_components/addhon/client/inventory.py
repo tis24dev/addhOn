@@ -52,14 +52,24 @@ class InventoryWatch:
     def __init__(self, baseline: Signature) -> None:
         self._baseline = baseline
         self._candidate: Signature | None = None
+        self._removed: frozenset[str] = frozenset()
+
+    @property
+    def removed(self) -> frozenset[str]:
+        """The baseline's MACs missing from the last CONFIRMED list (C2-3): empty
+        before any change was confirmed and once the list is back to the baseline.
+        An unconfirmed read leaves it as it was."""
+        return self._removed
 
     def observe(self, current: Signature) -> dict[str, int] | None:
         """The changes to report after this read, {} when back to the baseline,
         None while unconfirmed (first read of a new inventory) or unchanged."""
         if current == self._baseline:
             self._candidate = None
+            self._removed = frozenset()
             return {}
         if current != self._candidate:
             self._candidate = current
             return None
+        self._removed = frozenset(self._baseline.keys() - current.keys())
         return inventory_changes(self._baseline, current)

@@ -440,6 +440,9 @@ class HonClient:
         # entities until a reload. Steady-state polls are resilient (skip the failed
         # appliance, keep the others).
         self._first_poll_done = False
+        # MACs the confirmed account list no longer holds (C2-3, `retire_appliances`):
+        # not polled, not published, until the list holds them again or a reload.
+        self._retired_macs: frozenset[str] = frozenset()
         # The appliances whose command reload failed on the first poll (by identity):
         # the first-poll tolerance never keeps one of them, it would ship without its
         # command entities until a reload.
@@ -1369,6 +1372,40 @@ class HonClient:
             "settings": dict(appliance.settings) if hasattr(appliance, "settings") else {},
         }
 
+    def retire_appliances(self, macs: Any) -> None:
+        """Stop polling the appliances the account no longer holds (owner's decision
+        of 2026-12-01, C2-3).
+
+        `macs` is every MAC of the setup's list missing from the account list read
+        twice in a row (`InventoryWatch.removed`); an empty set when the list is back
+        to the setup's. Such an appliance cost its requests at every poll and a
+        "Partial update" WARNING with them; it is left out of the poll and of every
+        snapshot, so its entities go unavailable. Logged once per change. A reload
+        builds the entry again from the account's list.
+        """
+        retired = frozenset(mac for mac in macs or () if isinstance(mac, str) and mac)
+        if retired == self._retired_macs:
+            return
+        gone, back = retired - self._retired_macs, self._retired_macs - retired
+        self._retired_macs = retired
+        if gone:
+            _LOGGER.warning(
+                "%d appliance(s) no longer in the hOn account (%s): not polled any more, "
+                "their entities are unavailable until the appliance is back in the "
+                "account or the integration is reloaded",
+                len(gone),
+                ", ".join(redact_mac(mac) for mac in sorted(gone)),
+            )
+        if back:
+            _LOGGER.info(
+                "%d appliance(s) back in the hOn account (%s): polled again",
+                len(back),
+                ", ".join(redact_mac(mac) for mac in sorted(back)),
+            )
+
+    def _retired(self, appliance: Any) -> bool:
+        return bool(self._retired_macs) and _get_mac(appliance) in self._retired_macs
+
     def build_realtime_snapshot(self) -> dict[str, Any]:
         """Coordinator snapshot from the appliances already mutated in-memory by the
         MQTT push (NO HTTP poll). Built on the awscrt thread by the notify callback;
@@ -1377,6 +1414,8 @@ class HonClient:
         appliances = getattr(hon, "appliances", None) or [] if hon is not None else []
         data: dict[str, Any] = {}
         for appliance in appliances:
+            if self._retired(appliance):
+                continue
             try:
                 data[self._appliance_id(appliance)] = self._build_appliance_entry(appliance)
             except Exception as err:  # pragma: no cover - defensive
@@ -1397,7 +1436,11 @@ class HonClient:
         Home Assistant stores.
         """
         hon = self._hon_instance
-        appliances = list(getattr(hon, "appliances", None) or []) if hon is not None else []
+        appliances = [
+            item
+            for item in (getattr(hon, "appliances", None) or [] if hon is not None else [])
+            if not self._retired(item)
+        ]
         target = next(
             (item for item in appliances if self._appliance_id(item) == appliance_id), None
         )
@@ -1475,6 +1518,16 @@ class HonClient:
                     "Details in the WARNING of the "
                     "custom_components.addhon.client.transport.api logger."
                 )
+
+            if self._retired_macs:
+                # C2-3: no request for an appliance the account no longer holds.
+                kept = [item for item in appliances if not self._retired(item)]
+                if len(kept) != len(appliances):
+                    _LOGGER.debug(
+                        "Discovery: %d appliance(s) no longer in the account, not polled",
+                        len(appliances) - len(kept),
+                    )
+                appliances = kept
 
             # The first rate limit of the round stops it: no retry on that appliance, no
             # request for the ones after it (owner's decision of 2026-11-27). Three
