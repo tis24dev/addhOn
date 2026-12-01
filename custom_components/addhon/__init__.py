@@ -41,6 +41,7 @@ from .const import (
     CONF_ENABLE_EXPERIMENTAL,
     CONF_ENABLE_MQTT_DEBUG,
     DOMAIN,
+    INVENTORY_ISSUE_PREFIX,
     PLATFORMS,
     SCAN_INTERVAL,
     SERVICE_REFRESH,
@@ -782,15 +783,16 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
     setup was built from; a change seen on two reads in a row raises the notice
     (appliances added, removed, or with a new firmware or series), a list back to the
     setup's one clears it, and so does the reload the notice asks for, since every
-    setup starts by deleting it. `is_fixable=False`: the reload is the user's call, a
-    reload loop is not possible. The notice carries counts only, no identity.
+    setup starts by deleting it. Fixable (C2-2): its flow (repairs.py) reloads the entry
+    after a confirmation, so the reload stays the user's call and no reload loop is
+    possible. The notice carries counts only, no identity; its data the entry id.
     """
     from homeassistant.helpers import issue_registry as ir
     from homeassistant.helpers.event import async_track_time_interval
 
     from .client.inventory import InventoryWatch
 
-    issue_id = f"inventory_changed_{entry.entry_id}"
+    issue_id = f"{INVENTORY_ISSUE_PREFIX}{entry.entry_id}"
     try:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
     except Exception:  # noqa: BLE001 - a notice must never cost a setup
@@ -821,7 +823,8 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
             hass,
             DOMAIN,
             issue_id,
-            is_fixable=False,
+            is_fixable=True,
+            data={"entry_id": entry.entry_id},
             severity=ir.IssueSeverity.WARNING,
             translation_key="inventory_changed",
             translation_placeholders={key: str(value) for key, value in changes.items()},

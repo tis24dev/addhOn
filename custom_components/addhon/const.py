@@ -4,6 +4,9 @@
 """Constants for the Haier hOn Extended integration."""
 
 DOMAIN = "addhon"
+# The Repairs notice of a changed appliance list, one per entry: prefix + entry_id
+# (__init__._start_inventory_watch, repairs.py).
+INVENTORY_ISSUE_PREFIX = "inventory_changed_"
 
 # Supported platforms
 PLATFORMS = ["climate", "sensor", "binary_sensor", "switch", "select", "button", "number", "fan", "water_heater", "date", "time", "event"]

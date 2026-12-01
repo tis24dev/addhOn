@@ -1409,7 +1409,14 @@
   "issues": {
     "inventory_changed": {
       "title": "Os aparelhos da sua conta hOn mudaram",
-      "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nRecarregue a integração (Configurações > Dispositivos e serviços > Haier hOn > Recarregar) para aplicar a mudança. Este aviso desaparece sozinho após o recarregamento, ou se a lista voltar ao que era."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Recarregar a integração",
+            "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nConfirme para recarregar a integração e aplicar a mudança. Este aviso também desaparece sozinho se a lista voltar ao que era."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "A lista de programas da geladeira foi substituída",

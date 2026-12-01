@@ -1551,7 +1551,14 @@
   "issues": {
     "inventory_changed": {
       "title": "Les appareils de votre compte hOn ont changé",
-      "description": "Depuis le dernier chargement de l'intégration, la liste des appareils de votre compte hOn a changé : {added} ajoutés, {removed} retirés, {updated} avec un nouveau firmware ou une nouvelle série.\n\nRechargez l'intégration (Paramètres > Appareils et services > Haier hOn > Recharger) pour prendre en compte le changement. Cet avis disparaît de lui-même après le rechargement, ou si la liste redevient comme avant."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Recharger l'intégration",
+            "description": "Depuis le dernier chargement de l'intégration, la liste des appareils de votre compte hOn a changé : {added} ajoutés, {removed} retirés, {updated} avec un nouveau firmware ou une nouvelle série.\n\nValidez pour recharger l'intégration et prendre en compte le changement. Cet avis disparaît aussi de lui-même si la liste redevient comme avant."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "La liste déroulante des programmes du réfrigérateur a été remplacée",

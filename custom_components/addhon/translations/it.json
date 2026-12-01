@@ -1551,7 +1551,14 @@
   "issues": {
     "inventory_changed": {
       "title": "Gli apparecchi del tuo account hOn sono cambiati",
-      "description": "Dall'ultimo caricamento dell'integrazione l'elenco degli apparecchi del tuo account hOn è cambiato: {added} aggiunti, {removed} rimossi, {updated} con firmware o serie nuovi.\n\nRicarica l'integrazione (Impostazioni > Dispositivi e servizi > Haier hOn > Ricarica) per vedere il cambiamento. Questo avviso sparisce da solo dopo la ricarica, o se l'elenco torna com'era."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Ricarica l'integrazione",
+            "description": "Dall'ultimo caricamento dell'integrazione l'elenco degli apparecchi del tuo account hOn è cambiato: {added} aggiunti, {removed} rimossi, {updated} con firmware o serie nuovi.\n\nConferma per ricaricare l'integrazione e vedere il cambiamento. Questo avviso sparisce da solo anche se l'elenco torna com'era."
+          }
+        }
+      }
     },
     "ref_program_select_replaced": {
       "title": "Il menu a tendina dei programmi del frigo è stato sostituito",

@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The changed-appliances notice reloads the integration for you**: the Repairs notice
+  raised when appliances are added to, removed from or updated on the hOn account only
+  told you to find the Reload menu. It can now be fixed from the Repairs page: one
+  confirmation and the integration reloads.
 - **A start that fails after renewing the sign-in keeps the renewed sign-in**: the
   renewed hOn token was saved only after a successful start or update, so a start that
   renewed it and then failed (cloud down, appliance list unavailable) lost it, and the
