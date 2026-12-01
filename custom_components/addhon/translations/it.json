@@ -743,6 +743,9 @@
       "dry_clean_needed": {
         "name": "Pulizia Condensatore"
       },
+      "water_tank_full": {
+        "name": "Serbatoio acqua pieno"
+      },
       "connectivity": {
         "name": "Connettività"
       },

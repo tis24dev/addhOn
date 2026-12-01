@@ -233,8 +233,19 @@ _WASH_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
     ),
     _KEEP_FRESH,
 )
+# Dryer water tank full. The app's dryer dashboard (`HDryDashboardView`, apk2
+# decomp.txt @2744555) raises its WATER_TANK_FULL popup when the shadow's
+# `message.parNewVal === '4'` (@2748665-2748700). Dryer-only: on washers `message`
+# takes other values (4, 18) with another meaning, so it is never mapped there. Created
+# only on a dryer whose shadow carries `message` (the per-attribute gate below).
+_WATER_TANK_FULL = HonBinarySensorEntityDescription(
+    key="water_tank_full",
+    attr_key="message",
+    on_value="4",
+    device_class=BinarySensorDeviceClass.PROBLEM,
+)
 _DRY_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
-    _DOOR_OPEN, _DOOR_LOCK, _CHILD_LOCK,
+    _DOOR_OPEN, _DOOR_LOCK, _CHILD_LOCK, _WATER_TANK_FULL,
 )
 
 

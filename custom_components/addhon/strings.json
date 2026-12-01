@@ -743,6 +743,9 @@
       "dry_clean_needed": {
         "name": "Condenser clean needed"
       },
+      "water_tank_full": {
+        "name": "Water tank full"
+      },
       "connectivity": {
         "name": "Connectivity"
       },

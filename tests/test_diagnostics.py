@@ -5834,7 +5834,9 @@ class EntitySourceDriftGuardTest(unittest.TestCase):
             # 654 with the washing programme's two detergent doses, read off the
             # catalogue: one read name each, `liquidDetergentDose` and
             # `powderDetergentDose`, on WM and on WD.
-            654,
+            # 655 with the dryer's water tank full binary: one read name, `message`,
+            # on TD.
+            655,
             seen,
             f"the sweep changed to {seen} names; re-measure and update this number "
             f"deliberately, naming what joined or left it",

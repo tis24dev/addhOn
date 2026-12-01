@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **New "Water tank full" problem sensor for tumble dryers**: on a dryer whose status
+  reports the `message` field, a binary sensor turns on when the cloud signals that the
+  condensed-water tank is full, the same signal the official app uses for its "water tank
+  full" popup. Washers and washer-dryers do not get it, since the same field means
+  something else there.
 - **The replacement login token is also taken from inside the appliance list**: besides
   the top of an answer, the hOn cloud can put the replacement for the short-lived login
   token inside one of the answer's sections, as it does in the appliance list. addhOn

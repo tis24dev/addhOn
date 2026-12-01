@@ -743,6 +743,9 @@
       "dry_clean_needed": {
         "name": "Nettoyage du condenseur requis"
       },
+      "water_tank_full": {
+        "name": "Réservoir d'eau plein"
+      },
       "connectivity": {
         "name": "Connectivité"
       },

@@ -679,6 +679,9 @@
       "dry_clean_needed": {
         "name": "Limpeza do condensador necessária"
       },
+      "water_tank_full": {
+        "name": "Reservatório de água cheio"
+      },
       "connectivity": {
         "name": "Conectividade"
       },

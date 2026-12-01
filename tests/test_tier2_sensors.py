@@ -1289,6 +1289,46 @@ class Tier2BinaryGatingTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(by_id["x-1_ch2o_cleaning"].is_on)
 
 
+class WaterTankFullBinaryTest(unittest.IsolatedAsyncioTestCase):
+    """Dryer water tank full: the app's dryer dashboard popup on `message` '4'
+    (apk2 decomp.txt @2748665-2748700); dryer-only, created only with `message`."""
+
+    async def _tank(self, value):
+        added = await _build_binary("TD", {"message": value})
+        return next(e for e in added if e._attr_unique_id == "x-1_water_tank_full")
+
+    async def test_on_only_at_4(self) -> None:
+        self.assertTrue((await self._tank("4")).is_on)
+        self.assertTrue((await self._tank(4)).is_on)
+        for value in ("0", "18", "40", ""):
+            with self.subTest(value=value):
+                self.assertFalse((await self._tank(value)).is_on)
+
+    async def test_a_problem_sensor_with_its_own_name(self) -> None:
+        from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+
+        tank = await self._tank("0")
+        self.assertEqual(
+            BinarySensorDeviceClass.PROBLEM, tank.entity_description.device_class
+        )
+        self.assertEqual("water_tank_full", tank._attr_translation_key)
+
+    async def test_not_created_without_message(self) -> None:
+        added = await _build_binary("TD", {"doorStatus": "0"})
+        self.assertNotIn(
+            "x-1_water_tank_full", {e._attr_unique_id for e in added}
+        )
+
+    async def test_never_on_a_washer(self) -> None:
+        for app_type in ("WM", "WD"):
+            with self.subTest(app_type=app_type):
+                self.assertNotIn("water_tank_full", _binary_keys(app_type))
+                added = await _build_binary(app_type, {"message": "4"})
+                self.assertNotIn(
+                    "x-1_water_tank_full", {e._attr_unique_id for e in added}
+                )
+
+
 class ConnectivityBinaryTest(unittest.IsolatedAsyncioTestCase):
     async def _conn(self, attributes):
         added = await _build_binary("AC", attributes)  # AC: no per-type set
