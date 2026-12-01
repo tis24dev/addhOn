@@ -50,7 +50,7 @@ DEMO = json.loads(_FIXTURE.read_text(encoding="utf-8"))
 
 
 def _without_programs(*names: str) -> dict[str, Any]:
-    """The demo catalogue with the named `startProgram` programmes taken out."""
+    """The test catalogue with the named `startProgram` programmes taken out."""
     commands = copy.deepcopy(DEMO["commands"])
     for name in names:
         del commands["startProgram"][name]
@@ -58,7 +58,7 @@ def _without_programs(*names: str) -> dict[str, Any]:
 
 
 def _without_start_program() -> dict[str, Any]:
-    """The demo catalogue as a cellar with no programme catalogue would serve it."""
+    """The test catalogue as a cellar with no programme catalogue would serve it."""
     return {
         name: body for name, body in DEMO["commands"].items() if name != "startProgram"
     }
@@ -331,8 +331,8 @@ class ZoneProgramsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], zone_programs(cellar.appliance, WINE_ZONES[2]))
 
     def test_a_shared_code_names_the_standard_programme(self) -> None:
-        # RED, WHISKY and FORTIFIED all run under prCode 1: the shadow cannot tell
-        # them apart, and the app's own fallback names RED.
+        # RED and WHISKY both run under prCode 1: the shadow cannot tell them
+        # apart, and the app's own fallback names RED.
         whisky = _program("iot_whisky", "1", 17, 17, True)
         red = _program("red", "1", 13, 20, False)
         self.assertIs(red, current_program([whisky, red], "1"))
@@ -378,14 +378,14 @@ class ZoneSetpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("PROGRAMS.WC.RED", cellar.appliance.commands["startProgram"].category)
 
     async def test_a_preset_sharing_the_code_does_not_take_the_target(self) -> None:
-        # prCode 1 is RED and two presets; 15 is FORTIFIED's fixed value, and still
-        # it is RED that carries it.
-        cellar = await _cellar({"prCode": "1", "tempSel": "17"})
+        # prCode 1 is RED and WHISKY; 17 is WHISKY's fixed value, and still it is
+        # RED that carries it.
+        cellar = await _cellar({"prCode": "1", "tempSel": "16"})
         zone1 = await cellar.entity(number, "target_temp")
-        await zone1.async_set_native_value(15.0)
+        await zone1.async_set_native_value(17.0)
         body = cellar.connection.post_calls[-1]
         self.assertEqual("PROGRAMS.WC.RED", body["programName"])
-        self.assertEqual({"prCode": "1", "tempSel": "15"}, body["parameters"])
+        self.assertEqual({"prCode": "1", "tempSel": "17"}, body["parameters"])
 
     async def test_no_running_programme_picks_the_first_that_holds_it(self) -> None:
         cellar = await _cellar({"tempSel": "12"})
