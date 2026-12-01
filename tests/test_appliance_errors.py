@@ -376,6 +376,42 @@ class ErrorsSensorTroubleshootingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sensor.native_value, "10")
         self.assertEqual(sensor.extra_state_attributes, {"codes": ["10"]})
 
+    async def test_a_failure_is_asked_once_more_on_the_next_poll(self) -> None:
+        sensor, coordinator, hass, client = self._sensor(RuntimeError("boom"))
+        self._set(coordinator, sensor, "10")
+        self._set(coordinator, sensor, "10")  # while the request runs: not asked twice
+        self.assertEqual(1, len(hass.tasks))
+        await hass.run_tasks()
+        client.answer = {"title": "Door open", "steps": []}
+        self._set(coordinator, sensor, "10")  # the next poll: one more request
+        self._set(coordinator, sensor, "10")
+        self.assertEqual(1, len(hass.tasks))
+        await hass.run_tasks()
+        self.assertEqual(2, len(client.calls))
+        self.assertEqual("Door open", sensor.extra_state_attributes["title"])
+        self._set(coordinator, sensor, "10")
+        self.assertEqual([], hass.tasks)
+
+    async def test_an_empty_answer_is_not_asked_again(self) -> None:
+        sensor, coordinator, hass, client = self._sensor({})
+        self._set(coordinator, sensor, "10")
+        await hass.run_tasks()
+        self._set(coordinator, sensor, "10")
+        self.assertEqual([], hass.tasks)
+        self.assertEqual(1, len(client.calls))
+
+    async def test_a_new_language_asks_for_the_active_fault_again(self) -> None:
+        answer = {"title": "Drain blocked", "steps": []}
+        sensor, coordinator, hass, client = self._sensor(answer)
+        self._set(coordinator, sensor, "04")
+        await hass.run_tasks()
+        hass.config.language = "fr"
+        self.assertEqual({"codes": ["04"]}, sensor.extra_state_attributes)
+        self._set(coordinator, sensor, "04")
+        await hass.run_tasks()
+        self.assertEqual(["it", "fr"], [call["lang"] for call in client.calls])
+        self.assertEqual("Drain blocked", sensor.extra_state_attributes["title"])
+
     async def test_empty_answer_means_no_text(self) -> None:
         sensor, coordinator, hass, client = self._sensor({})
         self._set(coordinator, sensor, "10")

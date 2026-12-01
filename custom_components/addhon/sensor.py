@@ -2050,14 +2050,16 @@ class HonErrorsSensor(HonSensor):
     For a fault, the `title` and `steps` attributes carry the cloud's text for that
     code, as the app shows it (`config/v1/troubleshooting`, see
     appliance_errors.troubleshooting_params). It is asked for only when the code
-    CHANGES to a fault, in a background task, and kept per (appliance, code,
-    language): the minute poll never waits for it and never repeats it. A failed or
-    empty answer only means no text, logged at DEBUG.
+    CHANGES to a fault, or Home Assistant's language changes, in a background task,
+    and kept per (appliance, code, language): the minute poll never waits for it and
+    never repeats it. A failed request is asked once more on the next poll; an empty
+    answer means no text. Both are logged at DEBUG.
     """
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self._seen_code: str | None = None
+        # The (appliance, code, language) last asked for, None with no fault.
+        self._seen_key: tuple[str, str, str] | None = None
         self._fetching: set[tuple[str, str, str]] = set()
 
     @property
@@ -2100,12 +2102,14 @@ class HonErrorsSensor(HonSensor):
 
     def _request_text_on_change(self) -> None:
         code = self._fault_code
-        if code == self._seen_code:
+        # The language is part of the key: a fault still active when Home Assistant
+        # changes language is asked for again, in the new one.
+        key = None if code is None or self.hass is None else self._text_key(code)
+        if key == self._seen_key:
             return
-        self._seen_code = code
-        if code is None or self.hass is None:
+        self._seen_key = key
+        if key is None:
             return
-        key = self._text_key(code)
         if key in self._coordinator_store(_TROUBLESHOOTING_STORE) or key in self._fetching:
             return
         self._fetching.add(key)
@@ -2130,6 +2134,8 @@ class HonErrorsSensor(HonSensor):
                 redact_id(self._appliance_id),
                 type(error).__name__,
             )
+            if self._seen_key == key:
+                self._seen_key = None  # the next poll asks once more
             return
         finally:
             self._fetching.discard(key)

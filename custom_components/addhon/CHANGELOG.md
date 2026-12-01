@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The error explanation follows a change of language and survives a failed request**:
+  the help text of an active error was asked for once per error code, so it stayed
+  missing after Home Assistant changed language, or after a request that failed. It is
+  now asked again in the new language, and a failed request is retried once at the
+  next update. An answer without text is not asked again.
 - **An appliance whose controls could not be loaded at start still retries the setup**:
   the first update keeps an appliance that fails it for a passing reason, with what the
   setup had read. On an appliance whose controls had failed to load at setup and failed
