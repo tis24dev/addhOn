@@ -94,8 +94,9 @@ def _node_type(node: Any) -> str:
 _MODULE_PATH = APPLIANCE_LIST_PATH[:2]
 _SUCCESS_KEY = "success"
 # `authInfo` is the channel through which the cloud can hand back a REPLACEMENT cognito
-# token (`cognitoTokenNew`): the hOn app adopts it in its generic request layer
-# (decomp.txt:525784-525805) and this integration has never read it at all. On a
+# token (`cognitoTokenNew`): the hOn app adopts the one at the TOP level of a body in
+# its generic request layer (apk2/decomp.txt @565638-565690), and so does
+# HonConnection._adopt_cognito_token; this module-level one is only counted here. On a
 # freshly authenticated session it is verifiably `{}` (live capture,
 # apk/analysis/addhon210-healthy-envelope-baseline.md), which is what makes a COUNT
 # worth having: a channel that is silent when things are healthy turns any content

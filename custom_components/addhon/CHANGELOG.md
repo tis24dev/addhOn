@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The login token the cloud hands back with an answer is used, as the official app
+  does**: the hOn cloud can return a replacement for the short-lived login token inside
+  an ordinary answer. The app switches to it at once; addhOn ignored it and kept sending
+  the old one until its own renewal. addhOn now switches to it too, with either sign-in,
+  and renews the token when the replacement is about to expire.
 - **Resuming a paused washer or washer-dryer sends `restartGN` only after a night wash,
   as the official app does**: the app resumes with `pause` alone, and adds `restartGN`
   only when the night wash is on. addhOn sent `restartGN` on every resume of the models

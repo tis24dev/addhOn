@@ -348,6 +348,25 @@ class HonConnection:
         content_type = getattr(response, "content_type", "") or ""
         return content_type in ("text/html", "application/xhtml+xml")
 
+    def _adopt_cognito_token(self, body: Any) -> None:
+        """Take the replacement cognito token a response body carries, as the app does.
+
+        The app, on every authenticated answer that is not a 403, replaces its cognito
+        token with `data.authInfo.cognitoTokenNew` when the body has one
+        (apk2/decomp.txt @565638-565690). The same here, for both sign-ins: the token
+        lives on the auth object, so the headers of the next request carry it and the
+        renewal follows its own `exp` (tokens.renewal_due). Only the top-level
+        `authInfo` is read, as the app reads it. The generation is not advanced: it
+        counts refreshes and sign-ins, and a request refused with the old token still
+        recovers with its own refresh. The value is never logged.
+        """
+        auth_info = body.get("authInfo") if isinstance(body, dict) else None
+        token = auth_info.get("cognitoTokenNew") if isinstance(auth_info, dict) else None
+        if not isinstance(token, str) or not token or token == self.auth.cognito_token:
+            return
+        self.auth.cognito_token = token
+        _LOGGER.debug("addhOn: cognito token replaced by the one the response carried")
+
     @asynccontextmanager
     async def _intercept(
         self, method, url: Any, *args: Any, loop: int = 0, **kwargs: Any
@@ -417,7 +436,7 @@ class HonConnection:
                 # a non-JSON content-type but a valid JSON body (Salesforce sometimes does this);
                 # a NON-JSON body still raises JSONDecodeError -> "Decode Error".
                 try:
-                    await response.json(content_type=None)
+                    self._adopt_cognito_token(await response.json(content_type=None))
                     yield response
                 except (json.JSONDecodeError, aiohttp.ContentTypeError) as exc:
                     # A non-JSON body (HTML maintenance/CDN page, Cloudflare challenge,

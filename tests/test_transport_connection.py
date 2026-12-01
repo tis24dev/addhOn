@@ -1063,5 +1063,145 @@ class LoginGateTest(unittest.TestCase):
         self.assertEqual(0.0, self.mod._login_gate("u@x").wait)
 
 
+def _jwt(exp: float) -> str:
+    import base64
+
+    def part(obj: dict) -> str:
+        raw = json.dumps(obj).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    return f"{part({'alg': 'none'})}.{part({'exp': int(exp)})}.sig"
+
+
+class BodyResp(FakeResp):
+    def __init__(self, status: int, body) -> None:
+        super().__init__(status)
+        self._body = body
+
+    async def json(self, content_type=None):
+        return self._body
+
+
+class BodySession(FakeSession):
+    """A FakeSession whose answers are (status, body) pairs."""
+
+    def __init__(self, answers) -> None:
+        super().__init__([])
+        self._answers = list(answers)
+
+    def _resp(self, url, **kw):
+        self.calls.append(kw.get("headers", {}))
+        status, body = self._answers.pop(0) if self._answers else (200, {})
+        return BodyResp(status, body)
+
+
+class CognitoTokenNewTest(unittest.TestCase):
+    """The app replaces its cognito token with `authInfo.cognitoTokenNew` on any answer
+    that is not a 403 (apk2/decomp.txt @565638-565690); so does the connection."""
+
+    NEW = "eyJhbGciOiJub25lIn0.NEW-COGNITO.sig"
+
+    def _run(self, conn, n: int = 1) -> list:
+        async def run():
+            bodies = []
+            for _ in range(n):
+                async with conn.get("https://x/api") as resp:
+                    bodies.append(await resp.json())
+            return bodies
+
+        return asyncio.run(run())
+
+    def _authenticated(self) -> FakeAuth:
+        auth = FakeAuth()
+        auth.cognito_token, auth.id_token = "C", "I"
+        return auth
+
+    def test_the_replacement_is_adopted_and_sent_next(self) -> None:
+        auth = self._authenticated()
+        body = {"payload": {}, "authInfo": {"cognitoTokenNew": self.NEW}}
+        session = BodySession([(200, body), (200, {})])
+        conn = _conn(auth, session)
+        gen = conn.refresh_generation
+        bodies = self._run(conn, 2)
+        self.assertEqual(self.NEW, auth.cognito_token)
+        self.assertEqual("C", session.calls[0]["cognito-token"])
+        self.assertEqual(self.NEW, session.calls[1]["cognito-token"])
+        self.assertEqual("I", session.calls[1]["id-token"])
+        # Not a refresh nor a sign-in, and the caller reads the body unchanged.
+        self.assertEqual((0, 0), (auth.refresh_calls, auth.authenticate_calls))
+        self.assertEqual(gen, conn.refresh_generation)
+        self.assertEqual(body, bodies[0])
+
+    def test_a_non_403_error_answer_carries_it_too(self) -> None:
+        auth = self._authenticated()
+        conn = _conn(auth, BodySession([(400, {"authInfo": {"cognitoTokenNew": self.NEW}})]))
+        self._run(conn)
+        self.assertEqual(self.NEW, auth.cognito_token)
+
+    def test_nothing_usable_leaves_the_token_alone(self) -> None:
+        for body in (
+            {},
+            [],
+            "text",
+            {"authInfo": {}},
+            {"authInfo": None},
+            {"authInfo": "x"},
+            {"authInfo": {"cognitoTokenNew": ""}},
+            {"authInfo": {"cognitoTokenNew": None}},
+            {"authInfo": {"cognitoTokenNew": 123}},
+            # Only the top level, as the app reads `data.authInfo`.
+            {"modules": {"applianceList": {"authInfo": {"cognitoTokenNew": self.NEW}}}},
+        ):
+            with self.subTest(body=body):
+                auth = self._authenticated()
+                self._run(_conn(auth, BodySession([(200, body)])))
+                self.assertEqual("C", auth.cognito_token)
+
+    def test_a_403_refreshes_instead(self) -> None:
+        auth = self._authenticated()
+        rejected = {"authInfo": {"cognitoTokenNew": self.NEW}}
+        conn = _conn(auth, BodySession([(403, rejected), (200, {})]))
+        self._run(conn)
+        self.assertEqual(1, auth.refresh_calls)
+        self.assertEqual("COG2", auth.cognito_token)
+
+    def test_the_value_is_never_logged(self) -> None:
+        auth = self._authenticated()
+        conn = _conn(auth, BodySession([(200, {"authInfo": {"cognitoTokenNew": self.NEW}})]))
+        with self.assertLogs(
+            "custom_components.addhon.client.transport.connection", level="DEBUG"
+        ) as logs:
+            self._run(conn)
+        self.assertTrue(logs.output)
+        self.assertNotIn("NEW-COGNITO", "\n".join(logs.output))
+
+    def test_both_sign_ins_renew_on_the_replacement(self) -> None:
+        import time
+
+        from custom_components.addhon.client.transport.values import (
+            AUTH_BACKEND_CIAM,
+            AUTH_BACKEND_SALESFORCE,
+        )
+
+        now = time.time()
+        for backend in (AUTH_BACKEND_SALESFORCE, AUTH_BACKEND_CIAM):
+            with self.subTest(backend=backend):
+                conn = HonConnection("u@x", "p", auth_backend=backend)
+                conn._session = BodySession([])
+                conn._auth = conn._auth_class(conn._session, "u@x", "p", conn.device)
+                auth = conn._auth
+                auth.id_token = _jwt(now + 8 * 3600)
+                auth.cognito_token = _jwt(now + 4 * 3600)
+                if hasattr(auth, "_remember_expiry"):
+                    auth._remember_expiry()
+                self.assertFalse(auth.token_expires_soon)
+                # The replacement ends in 30 s: the renewal must follow it.
+                short = _jwt(now + 30)
+                conn._session._answers = [(200, {"authInfo": {"cognitoTokenNew": short}})]
+                self._run(conn)
+                self.assertEqual(short, auth.cognito_token)
+                self.assertTrue(auth.token_expires_soon)
+
+
 if __name__ == "__main__":
     unittest.main()
