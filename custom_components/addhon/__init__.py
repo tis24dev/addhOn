@@ -773,8 +773,10 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
         ir.async_delete_issue(hass, DOMAIN, issue_id)
     except Exception:  # noqa: BLE001 - a notice must never cost a setup
         _LOGGER.debug("Setup debug: could not clear the inventory repair", exc_info=True)
+    # None: no list to compare with (the setup did not read one). An empty list is a
+    # baseline like any other: the first appliance added to the account is a change.
     baseline = hon_client.inventory_signature
-    if not baseline:
+    if baseline is None:
         return
     watch = InventoryWatch(baseline)
 

@@ -294,7 +294,8 @@ class NativeHon:
         # reason `_setup_drops` is (a diagnostics download reads it from HA's loop).
         self._setup_unconnected: tuple[dict, ...] = ()
         self._wine_cellar_key: str | None = None
-        self.inventory_signature: dict = {}
+        # None until setup() reads the appliance list (an empty list gives {}).
+        self.inventory_signature: dict | None = None
 
     async def __aenter__(self) -> "NativeHon":
         return await self.create()

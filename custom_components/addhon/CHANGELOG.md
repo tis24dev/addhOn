@@ -11,6 +11,9 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The appliances notice also watches an account set up with no appliances**: on an
+  account that had none when Home Assistant started, the six-hourly check never ran, so
+  the first appliance added to it never raised the notice in Repairs. It now does.
 - **Asking for a new two-step code respects the sign-in pause**: with the app's current
   sign-in, a new code is a new sign-in with the password, yet it went out even while the
   cloud was rate-limiting the account. It now waits like every other sign-in: refused

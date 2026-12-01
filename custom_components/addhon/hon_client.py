@@ -442,9 +442,12 @@ class HonClient:
         _LOGGER.debug("Dedicated hOn loop started on thread '%s'", self._hon_thread.name)
 
     @property
-    def inventory_signature(self) -> dict:
-        """The inventory the setup was built from (client/inventory.py), {} before."""
-        return getattr(self._hon_instance, "inventory_signature", None) or {}
+    def inventory_signature(self) -> dict | None:
+        """The inventory the setup was built from (client/inventory.py).
+
+        None before the setup read the list; {} for an account with no appliances.
+        """
+        return getattr(self._hon_instance, "inventory_signature", None)
 
     def read_inventory_signature(self) -> dict | None:
         """Read the account's appliance list again and reduce it to its signature.
