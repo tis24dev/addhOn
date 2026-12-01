@@ -5828,7 +5828,15 @@ class EntitySourceDriftGuardTest(unittest.TestCase):
             # `dryTimeMM`, three names each, on TD.
             # 648 with the air conditioner's power sensor (#147): one read name,
             # `acInput`, on AC.
-            648,
+            # 650 with the oven's probe 1 target sensor and connection binary: one
+            # read name each, `tempSelEmployedProbe1` and
+            # `connectionStatusEmployedProbe1`, on OV.
+            # 654 with the washing programme's two detergent doses, read off the
+            # catalogue: one read name each, `liquidDetergentDose` and
+            # `powderDetergentDose`, on WM and on WD.
+            # 655 with the dryer's water tank full binary: one read name, `message`,
+            # on TD.
+            655,
             seen,
             f"the sweep changed to {seen} names; re-measure and update this number "
             f"deliberately, naming what joined or left it",
@@ -9258,6 +9266,16 @@ class ApplianceOptionsTest(unittest.TestCase):
         self.assertLess(keys.index("model_attributes"), keys.index("appliance_options"))
         self.assertLess(keys.index("appliance_options"), keys.index("attributes"))
         self.assertLess(keys.index("appliance_options"), keys.index("commands"))
+
+    def test_the_pushed_option_slots_follow_the_map(self):
+        # Beside the map they are checked against; None for a double without the
+        # engine property, never a fabricated {}.
+        block = _option_block(app_type="AC")
+        keys = list(block)
+        self.assertEqual(
+            "pushed_option_slots", keys[keys.index("appliance_options") + 1]
+        )
+        self.assertIsNone(block["pushed_option_slots"])
 
     def test_the_name_does_not_collide_with_the_entry_options(self):
         # `entry.options` is the config-entry toggles and has nothing to do with this.

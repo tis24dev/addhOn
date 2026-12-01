@@ -24,11 +24,18 @@ from .client.catalog_repository import (
 # Aliased: `_run_on_hon_loop` binds a LOCAL named `phase` for the attribution it
 # samples, and shadowing the scope factory there would be a trap for the next edit.
 from .client.phase import phase as phase_scope
+from .client.inventory import inventory_signature
+from .client.transport.values import AUTH_BACKEND_SALESFORCE
 from .command_dispatch import CommandDispatcher, CommandPatch
 from .debug_utils import debug_key_sample, redact_email, redact_id, redact_mac
 from .error_codes import (
     CLIENT_SHUTDOWN,
+    CONNECTION_REFUSED,
+    DNS_FAILURE,
     MFA_REQUIRED,
+    NETWORK_TIMEOUT,
+    RATE_LIMITED,
+    SERVER_ERROR,
     HonCodedError,
     HonErrorCode,
     classify,
@@ -237,6 +244,28 @@ def _is_auth_error(err: BaseException) -> bool:
     ))
 
 
+# The failures the first poll tolerates for an appliance the setup has already read
+# (owner's decision of 2026-11-27, G-robustezza.md A1): the network, a rate limit and
+# a server fault. An unreadable answer is not among them. Sign-in failures go to the reauth before this, and anything else
+# (a code bug, a schema the engine cannot read) still fails the entry so HA retries.
+_FIRST_POLL_TRANSIENT_CODES = frozenset(
+    {NETWORK_TIMEOUT, DNS_FAILURE, CONNECTION_REFUSED, RATE_LIMITED, SERVER_ERROR}
+)
+
+
+def _first_poll_tolerates(appliance: Any, err: BaseException) -> bool:
+    """Whether a first-poll failure keeps the appliance with its setup data.
+
+    The setup data is the shadow the setup read (`attributes["parameters"]`): without
+    it there is no state to show, and the entry still fails.
+    """
+    raw = getattr(appliance, "attributes", None)
+    shadow = raw.get("parameters") if isinstance(raw, dict) else None
+    if not shadow:
+        return False
+    return _is_retryable_server_error(err) or classify(err) in _FIRST_POLL_TRANSIENT_CODES
+
+
 def _is_retryable_server_error(err: BaseException) -> bool:
     if isinstance(err, (asyncio.TimeoutError, concurrent.futures.TimeoutError, TimeoutError)):
         return True
@@ -334,9 +363,12 @@ class HonClient:
         *,
         command_catalog_cache: Any = None,
         language: Any = "en",
+        auth_backend: str = AUTH_BACKEND_SALESFORCE,
     ) -> None:
         self._email = email
         self._password = password
+        # The entry's sign-in (client/transport/values.py): Salesforce unless it names CIAM.
+        self._auth_backend = auth_backend
         # Persisted OAuth refresh token: lets runtime setup refresh instead of doing a
         # full login, which is what skips the 2FA prompt on every restart (an account
         # with email-OTP would otherwise re-challenge each time). "" = full login.
@@ -390,6 +422,15 @@ class HonClient:
         # entities until a reload. Steady-state polls are resilient (skip the failed
         # appliance, keep the others).
         self._first_poll_done = False
+        # The appliances whose command reload failed on the first poll (by identity):
+        # the first-poll tolerance never keeps one of them, it would ship without its
+        # command entities until a reload.
+        self._commands_not_rehydrated: list[Any] = []
+        # The appliances whose command reload RETURNED on the first poll (loaded, or
+        # degraded on CommandCatalogUnavailable), by identity. Kept apart from the
+        # failures above: an appliance the round never reached (an earlier one hit a
+        # rate limit) has no failure mark and no commands either.
+        self._commands_rehydrated: list[Any] = []
         # Realtime notify callback, kept on the CLIENT (not the session): the
         # session is rebuilt on every setup/re-auth with its own _notify_function
         # reset to None, so storing it here lets setup_sync re-apply it and the
@@ -408,6 +449,29 @@ class HonClient:
         )
         self._hon_thread.start()
         _LOGGER.debug("Dedicated hOn loop started on thread '%s'", self._hon_thread.name)
+
+    @property
+    def inventory_signature(self) -> dict | None:
+        """The inventory the setup was built from (client/inventory.py).
+
+        None before the setup read the list; {} for an account with no appliances.
+        """
+        return getattr(self._hon_instance, "inventory_signature", None)
+
+    def read_inventory_signature(self) -> dict | None:
+        """Read the account's appliance list again and reduce it to its signature.
+
+        Blocking: run it in an executor. None when there is no session to read with.
+        One request (the appliance list), on the hOn loop like every other call.
+        """
+        hon = self._hon_instance
+        if hon is None:
+            return None
+
+        async def _read() -> dict:
+            return inventory_signature(await hon.api.load_appliances())
+
+        return self._run_on_hon_loop(_read(), budget.APPLIANCE_LIST)
 
     def _run_on_hon_loop(self, coro, timeout: float | None = None) -> Any:
         """Run a coroutine on the dedicated loop and wait for the result.
@@ -696,6 +760,7 @@ class HonClient:
                     refresh_token=self._refresh_token,
                     auth_trace=self._auth_trace,
                     catalog_repository=self._command_catalog_repository,
+                    auth_backend=self._auth_backend,
                 )
                 _LOGGER.debug("Hon instance created")
 
@@ -872,6 +937,18 @@ class HonClient:
             return None
         return self._run_on_hon_loop(probe(), budget.CELLAR_PROBE)
 
+    def troubleshooting_sync(self, params: dict[str, str]) -> dict | None:
+        """The cloud's help text for one appliance error, on the dedicated loop.
+
+        To be called in executor. None when there is no live session; otherwise the
+        response payload (see `HonApi.load_troubleshooting`). Errors propagate.
+        """
+        api = getattr(self._hon_instance, "_api", None)
+        load = getattr(api, "load_troubleshooting", None)
+        if not callable(load):
+            return None
+        return self._run_on_hon_loop(load(params), budget.TROUBLESHOOTING)
+
     def dispatch_patch_sync(self, appliance, patch: CommandPatch) -> bool:
         return self._run_on_hon_loop(
             self._command_dispatcher.dispatch(appliance, patch), budget.COMMAND
@@ -1011,6 +1088,24 @@ class HonClient:
         asker = getattr(self._api, "needs_rehydration", None)
         return bool(callable(asker) and asker(appliance))
 
+    def _rehydration_failed(self, appliance) -> bool:
+        """Did this appliance's command reload fail on the first poll (see _do_update)?"""
+        return any(pending is appliance for pending in self._commands_not_rehydrated)
+
+    def _commands_unresolved(self, appliance) -> bool:
+        """Is this appliance still without the commands its setup could not load?
+
+        A failed reload and a reload never tried (the round stopped on an earlier
+        appliance's rate limit before reaching it) both leave it so; only a reload
+        that returned, or the explicit CommandCatalogUnavailable degradation,
+        resolves it.
+        """
+        if not self._needs_rehydration(appliance):
+            return False
+        return self._rehydration_failed(appliance) or not any(
+            done is appliance for done in self._commands_rehydrated
+        )
+
     def _update_appliance_sync(self, appliance) -> None:
         """Update an appliance on the dedicated loop (synchronous, called in executor)."""
 
@@ -1046,6 +1141,11 @@ class HonClient:
                     # ADDHON-400 the failure actually is. Converted here it is attributed
                     # (issue #76), and the budget stops an unbounded retry of the very
                     # request that already failed once from spending the whole cap.
+                    # Marked until the reload below returns: a failure leaves the mark
+                    # for the strict first-poll branch, a later attempt that loads the
+                    # commands clears it.
+                    if not self._rehydration_failed(appliance):
+                        self._commands_not_rehydrated.append(appliance)
                     with phase_scope(
                         "load_appliance",
                         # Same attribute `_needs_rehydration` asked above: both names
@@ -1071,6 +1171,13 @@ class HonClient:
                                     "after the rehydration attempt; keeping it without "
                                     "command entities instead of failing the entry"
                                 )
+                    self._commands_not_rehydrated = [
+                        pending
+                        for pending in self._commands_not_rehydrated
+                        if pending is not appliance
+                    ]
+                    if not any(done is appliance for done in self._commands_rehydrated):
+                        self._commands_rehydrated.append(appliance)
                     _debug_appliance_consumption("after rehydrating commands", appliance)
 
             # Attempt 1: standard update()
@@ -1286,6 +1393,10 @@ class HonClient:
                     "custom_components.addhon.client.transport.api logger."
                 )
 
+            # The first rate limit of the round stops it: no retry on that appliance, no
+            # request for the ones after it (owner's decision of 2026-11-27). Three
+            # attempts per appliance kept hitting a cloud that had just said "too many".
+            round_rate_limited: BaseException | None = None
             for idx, appliance in enumerate(appliances, 1):
                 try:
                     _LOGGER.debug(
@@ -1296,8 +1407,8 @@ class HonClient:
                         redact_mac(_get_mac(appliance)) or "<no-mac>",
                         redact_id(_get_name(appliance)),
                     )
-                    last_err = None
-                    for attempt in range(3):
+                    last_err = round_rate_limited
+                    for attempt in range(0 if round_rate_limited is not None else 3):
                         try:
                             await asyncio.get_running_loop().run_in_executor(
                                 None, self._update_appliance_sync, appliance
@@ -1306,6 +1417,9 @@ class HonClient:
                             break
                         except Exception as err:
                             last_err = err
+                            if is_rate_limited_text(_error_text(err)):
+                                round_rate_limited = err
+                                break
                             if _is_retryable_server_error(err) and attempt < 2:
                                 wait = 5 * (attempt + 1)
                                 _LOGGER.warning(
@@ -1359,6 +1473,28 @@ class HonClient:
                     # first snapshot would get NO entities until a reload. Re-raise so the
                     # first refresh fails -> ConfigEntryNotReady -> HA retries setup until
                     # the full inventory loads. (Also surfaces genuine setup-time bugs.)
+                    # The tolerance below never keeps an appliance whose commands are
+                    # still not reloaded (failed, or never tried because the round
+                    # stopped first): kept, it would have no command entities until a
+                    # reload.
+                    if (
+                        not self._first_poll_done
+                        and not self._commands_unresolved(appliance)
+                        and _first_poll_tolerates(appliance, err)
+                    ):
+                        # The entry starts with what the setup read seconds ago; the next
+                        # poll refreshes it or, failing again, marks it unavailable as
+                        # any later failure does. Before, this one appliance failed the
+                        # whole entry (the kind of fault of issue #76).
+                        _LOGGER.warning(
+                            "First poll failed for '%s'; kept with the data read at setup",
+                            redact_id(_get_name(appliance)),
+                        )
+                        data[self._appliance_id(appliance)] = self._build_appliance_entry(
+                            appliance
+                        )
+                        failed_appliances.append((redact_id(_get_name(appliance)), err))
+                        continue
                     if not self._first_poll_done:
                         # Same code-preservation as the all-failed path (CR#6): a bare
                         # RuntimeError would classify to UNKNOWN. Reuse the helper (with

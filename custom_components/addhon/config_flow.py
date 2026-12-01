@@ -21,7 +21,10 @@ from homeassistant.helpers.selector import (
 )
 
 from .client.transport.auth import MFAChallengeRequired, MFACodeInvalid
+from .client.transport.ciam_protocol import CiamMfaContext
+from .client.transport.values import AUTH_BACKEND_CIAM, AUTH_BACKEND_SALESFORCE
 from .const import (
+    CONF_AUTH_BACKEND,
     CONF_AUTH_DIAGNOSTICS,
     CONF_ENABLE_DEBUG,
     CONF_ENABLE_EXPERIMENTAL,
@@ -124,6 +127,7 @@ async def validate_input(
         password=data["password"],
         validation=True,
         auth_diagnostics=auth_diagnostics,
+        auth_backend=data.get(CONF_AUTH_BACKEND, AUTH_BACKEND_SALESFORCE),
     )
     mfa_pending = False
 
@@ -249,6 +253,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             credentials = {
                 "email": user_input["email"],
                 "password": user_input["password"],
+                # A new entry signs in as the hOn app 2.30.7 does (owner's decision of
+                # 2026-12-01, after two live sign-ins: apk2/analysis/
+                # repo-esterni-2026-11-27/E-ciam-login.md sections 7 and 9).
+                CONF_AUTH_BACKEND: AUTH_BACKEND_CIAM,
             }
             _LOGGER.debug(
                 "ConfigFlow debug: submit user step for account %s",
@@ -337,7 +345,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             auth_diagnostics = bool(
                 user_input.get(CONF_AUTH_DIAGNOSTICS, False)
             )
-            data = {"email": email, "password": user_input["password"]}
+            # A reauth moves the entry to the CIAM sign-in, as a new entry signs in
+            # (decision of 2026-12-01); its 2FA step keeps this mapping. Entries that
+            # never need a reauth stay on Salesforce while their refresh holds.
+            data = {
+                "email": email,
+                "password": user_input["password"],
+                CONF_AUTH_BACKEND: AUTH_BACKEND_CIAM,
+            }
             try:
                 info = await validate_input(
                     self.hass,
@@ -524,7 +539,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             # The challenge state is gone (timed out / stale flow): start over.
             return self.async_abort(reason="mfa_no_challenge")
 
-        if user_input is None:
+        if user_input is None and isinstance(self._mfa_context, CiamMfaContext):
+            # First entry on CIAM: the authorize that answered mfa_required already sent
+            # the code, as in the app; another one is only the user's to ask for.
+            _LOGGER.debug("ConfigFlow debug: 2FA code already sent by the sign-in")
+        elif user_input is None:
             # First entry: actually SEND the code (loading the page does not email it).
             try:
                 await self.hass.async_add_executor_job(

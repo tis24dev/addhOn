@@ -14,13 +14,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator
+import math
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import aiohttp
 
-from ...error_codes import DECODE_ERROR
+from ...error_codes import AUTH_REFRESH as AUTH_REFRESH_CODE
+from ...error_codes import DECODE_ERROR, RATE_LIMITED, classify
 from ..budget import AUTH_FULL, AUTH_REFRESH, MFA_RESUME
 from ..budget import CONNECT_TIMEOUT as _CONNECT_TIMEOUT
 from ..budget import SOCK_READ_TIMEOUT as _SOCK_READ_TIMEOUT
@@ -28,6 +33,8 @@ from ..budget import TOTAL_TIMEOUT as _TOTAL_TIMEOUT
 from ..budget import budgeted as _budgeted
 from ..phase import PhaseTracker, phase
 from .auth import HonAuth, NativeAuthError
+from .ciam import CiamAuth
+from .values import AUTH_BACKEND_CIAM, AUTH_BACKEND_SALESFORCE
 from .device import HonDevice
 from .headers import build_auth_headers
 
@@ -46,6 +53,32 @@ _LOGGER = logging.getLogger(__name__)
 # the login was reported as "load_appliances timed out" -- issue #76 itself.
 
 
+# The sign-in with the password, held back per account (owner's decisions of
+# 2026-11-27, apk2/analysis/repo-esterni-2026-11-27/G-robustezza.md C): at least
+# _MIN_LOGIN_GAP_S between two sign-ins, and after a sign-in the cloud refused with a
+# rate limit a wait from 60 s doubling to 900 s, cleared by the next sign-in that
+# succeeds. The gates live in the module, keyed by account, so a HonClient rebuilt by a
+# setup retry or a reauth finds the same one. Nothing held them back before: a refused
+# refresh, a reauth and a setup retry could each send the credentials within seconds.
+_MIN_LOGIN_GAP_S = 15.0
+_RATE_LIMIT_WAIT_FIRST_S = 60.0
+_RATE_LIMIT_WAIT_MAX_S = 900.0
+
+
+@dataclass
+class _LoginGate:
+    last_start: float = -math.inf
+    held_until: float = 0.0
+    wait: float = 0.0
+
+
+_LOGIN_GATES: dict[str, _LoginGate] = {}
+
+
+def _login_gate(email: str) -> _LoginGate:
+    return _LOGIN_GATES.setdefault(email.strip().lower(), _LoginGate())
+
+
 class HonConnection:
     """Authenticated HTTP session: creates/owns aiohttp.ClientSession + HonAuth."""
 
@@ -58,11 +91,14 @@ class HonConnection:
         refresh_token: str = "",
         auth_trace: Any = None,
         phase_tracker: PhaseTracker | None = None,
+        auth_backend: str = AUTH_BACKEND_SALESFORCE,
     ) -> None:
         self._email = email
         self._password = password
         self._device = HonDevice(mobile_id)
         self._refresh_token = refresh_token
+        # Which sign-in the entry uses: Salesforce (HonAuth) unless it names the CIAM.
+        self._auth_class = CiamAuth if auth_backend == AUTH_BACKEND_CIAM else HonAuth
         self._auth_trace = auth_trace
         # Hierarchical-phase mirror shared with the session (client/phase.py). It lives
         # on the CONNECTION (a stable owner) and not on HonAuth, which create() replaces
@@ -70,7 +106,7 @@ class HonConnection:
         self._phase_tracker = phase_tracker or PhaseTracker()
         self._owns_session = session is None
         self._session = session
-        self._auth: HonAuth | None = None
+        self._auth: HonAuth | CiamAuth | None = None
         # Serializes token refresh/authenticate across concurrent requests (e.g.
         # the asyncio.gather burst in load_commands): without it, N parallel
         # _check_headers would each fire a refresh on the SAME refresh_token.
@@ -80,8 +116,9 @@ class HonConnection:
         self._refresh_lock = asyncio.Lock()
         # Monotonic counter, bumped (under _refresh_lock) on every successful
         # refresh/authenticate by BOTH the pre-request path (_check_headers) and the
-        # 401/403 retry path (_refresh_after_rejection). Each request snapshots it
-        # when it sends; the retry recovery refreshes only if the gen is unchanged ->
+        # 401/403 retry path (refresh_after_rejection). Each request snapshots it
+        # when it sends, and the MQTT transport when it signs a connection
+        # (`refresh_generation`); the recovery refreshes only if the gen is unchanged ->
         # a concurrent burst collapses to a single refresh without gating on
         # token_expires_soon (a non-expiry 401 must still refresh once). See CR#3.
         self._refresh_gen = 0
@@ -99,7 +136,7 @@ class HonConnection:
         return self._device
 
     @property
-    def auth(self) -> HonAuth:
+    def auth(self) -> HonAuth | CiamAuth:
         if self._auth is None:
             raise NativeAuthError("connection not created (create() is missing)")
         return self._auth
@@ -121,7 +158,7 @@ class HonConnection:
                 )
             )
         try:
-            self._auth = HonAuth(
+            self._auth = self._auth_class(
                 self._session,
                 self._email,
                 self._password,
@@ -174,14 +211,65 @@ class HonConnection:
                 if _need_auth():
                     with phase("auth", self._phase_tracker):
                         async with _budgeted(AUTH_FULL, suspends_caller=True):
-                            await self.auth.authenticate()
+                            await self._password_login()
                     self._refresh_token = self.auth.refresh_token
                     self._refresh_gen += 1
         return build_auth_headers(self.auth.cognito_token, self.auth.id_token, headers)
 
-    async def _refresh_after_rejection(self, gen_at_send: int) -> None:
-        # 401/403 recovery refresh, single-flighted under the SAME lock as the
-        # pre-request path (CR#3). Without the lock a concurrent-request burst (e.g.
+    @property
+    def refresh_generation(self) -> int:
+        """The generation of the tokens held now (see `_refresh_gen`)."""
+        return self._refresh_gen
+
+    async def _password_login(self) -> None:
+        """`auth.authenticate()` through the account's login gate (see _LoginGate).
+
+        Held back, it raises a transient rate-limit error at once (the caller retries on
+        its own schedule) instead of waiting inside a request's budget.
+        """
+        await self._through_login_gate(self.auth.authenticate)
+
+    async def _through_login_gate(
+        self, send: Callable[[], Awaitable[Any]], *, hold_only: bool = False
+    ) -> Any:
+        """Run `send`, a request carrying the password, through the account's gate.
+
+        `hold_only` checks only the hold after a rate limit, not the minimum gap: the
+        CIAM code resend, which only the user asks for (the authorize that answered
+        `mfa_required` already sent the first code, as in the app).
+        """
+        gate = _login_gate(self._email)
+        now = time.monotonic()
+        allowed_at = (
+            gate.held_until
+            if hold_only
+            else max(gate.last_start + _MIN_LOGIN_GAP_S, gate.held_until)
+        )
+        if now < allowed_at:
+            err = RuntimeError(
+                f"hOn rate limited (status 429, sign-in held back {math.ceil(allowed_at - now)} s)"
+            )
+            err.error_code = RATE_LIMITED  # type: ignore[attr-defined]
+            raise err
+        gate.last_start = now
+        try:
+            result = await send()
+        except Exception as err:
+            if classify(err) is RATE_LIMITED:
+                gate.wait = min(
+                    max(gate.wait * 2, _RATE_LIMIT_WAIT_FIRST_S), _RATE_LIMIT_WAIT_MAX_S
+                )
+                gate.held_until = time.monotonic() + gate.wait
+            raise
+        gate.wait = 0.0
+        gate.held_until = 0.0
+        return result
+
+    async def refresh_after_rejection(self, gen_at_send: int) -> None:
+        # Recovery refresh after the server rejected the tokens of generation
+        # `gen_at_send`: a REST 401/403 (`_intercept`) or an MQTT connection refused
+        # as unauthorized (the MQTT transport's rebuild). Single-flighted under the
+        # SAME lock as the pre-request path (CR#3). Without the lock a concurrent-request burst (e.g.
         # command_loader's asyncio.gather) that all 401 would each fire a refresh on
         # the same rotating, possibly single-use refresh_token. `gen_at_send` is the
         # refresh generation captured when THIS request was sent: under the lock we
@@ -230,7 +318,15 @@ class HonConnection:
                 # burst to one attempt is the whole point on a 2FA account.
                 if self._reauth_error is not None and self._reauth_error_gen == gen_at_send:
                     raise self._reauth_error
-                return  # a sibling already re-authenticated; reuse its fresh tokens
+                return  # a sibling already renewed or re-authenticated; reuse its tokens
+            if not self.auth.allows_password_relogin:
+                # The CIAM sign-in never answers a refusal with the password (owner's
+                # decision of 2026-11-27, as the app logs out): the reauth flow asks for
+                # it. Only for the tokens held now: a refusal of an older generation,
+                # renewed by a sibling meanwhile, returned above and retries with them.
+                err = NativeAuthError("ciam: session rejected, sign in again")
+                err.error_code = AUTH_REFRESH_CODE
+                raise err
             try:
                 # Budget INSIDE the try: the expiry is converted to a coded error here,
                 # so the `except BaseException` below caches it in _reauth_error exactly
@@ -240,7 +336,7 @@ class HonConnection:
                 with phase("auth", self._phase_tracker):
                     async with _budgeted(AUTH_FULL, suspends_caller=True):
                         await self.create()
-                        await self.auth.authenticate()
+                        await self._password_login()
             except asyncio.CancelledError:
                 # A cancellation is specific to THIS task, not a shared auth failure:
                 # caching it in _reauth_error would re-raise it into sibling requests
@@ -271,6 +367,40 @@ class HonConnection:
         content_type = getattr(response, "content_type", "") or ""
         return content_type in ("text/html", "application/xhtml+xml")
 
+    def _adopt_cognito_token(self, body: Any) -> None:
+        """Take the replacement cognito token a response body carries, as the app does.
+
+        The app, on every authenticated answer that is not a 403, replaces its cognito
+        token with `data.authInfo.cognitoTokenNew` when the body has one
+        (apk2/decomp.txt @565638-565690). The same here, for both sign-ins: the token
+        lives on the auth object, so the headers of the next request carry it and the
+        renewal follows its own `exp` (tokens.renewal_due). Beyond the top-level
+        `authInfo` the app reads, the `authInfo` of every module envelope
+        (`modules.<name>.authInfo`) is read too: our captures show the replacement
+        there, in `modules.applianceList.authInfo` of the appliance list. The
+        top-level one is looked at first, then the modules in body order; the first
+        non-empty string that differs from the current token is taken. The generation is not advanced: it counts refreshes and sign-ins,
+        and a request refused with the old token still recovers with its own
+        refresh. The value is never logged.
+        """
+        if not isinstance(body, dict):
+            return
+        holders = [body]
+        modules = body.get("modules")
+        if isinstance(modules, dict):
+            holders.extend(modules.values())
+        for holder in holders:
+            auth_info = holder.get("authInfo") if isinstance(holder, dict) else None
+            token = (
+                auth_info.get("cognitoTokenNew") if isinstance(auth_info, dict) else None
+            )
+            if isinstance(token, str) and token and token != self.auth.cognito_token:
+                self.auth.cognito_token = token
+                _LOGGER.debug(
+                    "addhOn: cognito token replaced by the one the response carried"
+                )
+                return
+
     @asynccontextmanager
     async def _intercept(
         self, method, url: Any, *args: Any, loop: int = 0, **kwargs: Any
@@ -278,7 +408,7 @@ class HonConnection:
         kwargs["headers"] = await self._check_headers(kwargs.get("headers", {}))
         # Generation of the token these headers carry: if a concurrent request (the
         # pre-request path or another 401 retry) refreshes before our recovery runs,
-        # the gen advances and _refresh_after_rejection skips a redundant, token-
+        # the gen advances and refresh_after_rejection skips a redundant, token-
         # consuming refresh (CR#3). Snapshot BEFORE sending so it reflects the token
         # that may get rejected, not one a sibling rotated to meanwhile.
         refresh_gen = self._refresh_gen
@@ -303,7 +433,7 @@ class HonConnection:
                 raise err
             if response.status in (401, 403) and loop == 0:
                 _LOGGER.info("addhOn: rejected (%s), refresh+retry", response.status)
-                await self._refresh_after_rejection(refresh_gen)
+                await self.refresh_after_rejection(refresh_gen)
                 async with self._intercept(method, url, *args, loop=1, **kwargs) as result:
                     yield result
             elif response.status in (401, 403) and loop == 1:
@@ -340,7 +470,7 @@ class HonConnection:
                 # a non-JSON content-type but a valid JSON body (Salesforce sometimes does this);
                 # a NON-JSON body still raises JSONDecodeError -> "Decode Error".
                 try:
-                    await response.json(content_type=None)
+                    self._adopt_cognito_token(await response.json(content_type=None))
                     yield response
                 except (json.JSONDecodeError, aiohttp.ContentTypeError) as exc:
                     # A non-JSON body (HTML maintenance/CDN page, Cloudflare challenge,
@@ -383,7 +513,14 @@ class HonConnection:
         # mute ADDHON-460. The config flow calls this on EVERY entry into the 2FA step,
         # not only on a resend, so the leak was on the normal 2FA path.
         with phase("auth/mfa_send", self._phase_tracker):
-            await self.auth.resend_mfa_code(context)
+            if isinstance(self.auth, CiamAuth):
+                # A CIAM resend is a new authorize with the password, asked for by the
+                # user: refused while a rate limit holds the account's sign-in back.
+                await self.auth.resend_mfa_code(
+                    context, gate=partial(self._through_login_gate, hold_only=True)
+                )
+            else:
+                await self.auth.resend_mfa_code(context)
 
     async def close(self) -> None:
         if self._owns_session and self._session is not None:

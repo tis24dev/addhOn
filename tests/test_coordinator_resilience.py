@@ -217,6 +217,98 @@ class CoordinatorResilienceTest(unittest.TestCase):
         self.assertIs(code, APPLIANCE_LOAD_FAILED)
         self.assertFalse(code.requires_reauth)
 
+    def test_first_poll_keeps_an_appliance_the_setup_read_on_a_transient_failure(self) -> None:
+        # Owner's decision of 2026-11-27: a network fault, a rate limit or a server
+        # fault on the first poll keeps the appliance with its setup data instead of
+        # failing the entry.
+        good, bad = FakeAppliance("g1"), FakeAppliance("bad")
+        bad.attributes["parameters"] = {"machMode": "1"}  # the shadow the setup read
+        c = _client([good, bad])
+
+        def _update(appliance):
+            if appliance is bad:
+                raise RuntimeError("hOn rate limited (status 429)")
+
+        c._update_appliance_sync = _update
+        data = asyncio.run(c.async_get_appliances_data())
+        self.assertEqual({"g1", "bad"}, {entry["appliance"].unique_id for entry in data.values()})
+        self.assertTrue(c._first_poll_done)
+
+    def _rehydrating_client(self, load_errors):
+        """A client whose one appliance needs its commands reloaded on the first poll;
+        the shadow the setup read is there (an MQTT push filled it, say)."""
+        bad = FakeAppliance("bad")
+        bad.attributes["parameters"] = {"machMode": "1"}
+        errors = list(load_errors)
+        loads: list[int] = []
+
+        async def load_commands():
+            loads.append(1)
+            if errors:
+                raise errors.pop(0)
+
+        async def update():
+            raise RuntimeError("hOn rate limited (status 429)")
+
+        bad.load_commands, bad.update = load_commands, update
+        c = _client([bad])
+        c._api.needs_rehydration = lambda appliance: appliance is bad
+        c._run_on_hon_loop = lambda coro, timeout=None: asyncio.run(coro)
+        return c, loads
+
+    def test_first_poll_stays_strict_when_the_command_reload_failed(self) -> None:
+        c, loads = self._rehydrating_client([RuntimeError("hOn rate limited (status 429)")])
+        with self.assertRaises(HonCodedError):
+            asyncio.run(c.async_get_appliances_data())
+        self.assertEqual(1, len(loads))
+        self.assertFalse(c._first_poll_done)
+
+    def test_first_poll_tolerance_holds_once_the_commands_reloaded(self) -> None:
+        # The reload succeeds, the update after it hits a rate limit: kept, as any
+        # appliance whose setup data is there.
+        c, loads = self._rehydrating_client([])
+        data = asyncio.run(c.async_get_appliances_data())
+        self.assertEqual({"bad"}, {entry["appliance"].unique_id for entry in data.values()})
+        self.assertEqual(1, len(loads))
+        self.assertEqual([], c._commands_not_rehydrated)
+        self.assertTrue(c._first_poll_done)
+
+    def test_first_poll_stays_strict_for_a_degraded_appliance_the_round_never_reached(
+        self,
+    ) -> None:
+        # Appliance A hits a rate limit, which stops the round before degraded B is
+        # tried: B never reloaded its commands and has no failure mark either, so it
+        # must not be kept without its command entities.
+        first, degraded = FakeAppliance("a"), FakeAppliance("b")
+        first.attributes["parameters"] = {"machMode": "1"}
+        degraded.attributes["parameters"] = {"machMode": "1"}
+        c = _client([first, degraded])
+        c._api.needs_rehydration = lambda appliance: appliance is degraded
+        tried: list[str] = []
+
+        def _update(appliance):
+            tried.append(appliance.unique_id)
+            raise RuntimeError("hOn rate limited (status 429)")
+
+        c._update_appliance_sync = _update
+        with self.assertRaises(HonCodedError):
+            asyncio.run(c.async_get_appliances_data())
+        self.assertEqual(["a"], tried)
+        self.assertEqual([], c._commands_not_rehydrated)
+        self.assertFalse(c._first_poll_done)
+
+    def test_first_poll_stays_strict_without_setup_data(self) -> None:
+        bad = FakeAppliance("bad")  # no shadow read at setup
+        c = _client([bad])
+
+        def _update(appliance):
+            raise RuntimeError("hOn rate limited (status 429)")
+
+        c._update_appliance_sync = _update
+        with self.assertRaises(HonCodedError):
+            asyncio.run(c.async_get_appliances_data())
+        self.assertFalse(c._first_poll_done)
+
     def test_first_poll_failure_preserves_meaningful_code(self) -> None:
         good, bad = FakeAppliance("g1"), FakeAppliance("bad")
         c = _client([good, bad])  # _first_poll_done False

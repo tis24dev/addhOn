@@ -67,6 +67,17 @@ class HonRuleSet:
     def _parse_rule(self, rule: dict[str, Any]) -> None:
         for param_key, params in rule.items():
             param_key = self._command.appliance.options.get(param_key, param_key)
+            if not isinstance(params, dict):
+                # A target parameter whose value is not a mapping carries no
+                # trigger -> data table: skip THIS entry instead of letting
+                # `.items()` abort the whole catalog (same guard as the trigger
+                # data in `_parse_conditions`).
+                _LOGGER.debug(
+                    "Rule on %s skipped: its value is %s, not a mapping",
+                    param_key,
+                    type(params).__name__,
+                )
+                continue
             for trigger_key, trigger_data in params.items():
                 self._parse_conditions(param_key, trigger_key, trigger_data)
 
@@ -77,6 +88,18 @@ class HonRuleSet:
         trigger_data: dict[str, Any],
         extra: Optional[dict[str, str]] = None,
     ) -> None:
+        if not isinstance(trigger_data, dict):
+            # A trigger whose data is not a mapping cannot carry a value -> action
+            # table: skip THIS rule instead of letting `.items()` abort the whole
+            # catalog. None seen in our dumps; another integration met it on Haier
+            # ovens and washer-dryers.
+            _LOGGER.debug(
+                "Rule on %s skipped: trigger %s data is %s, not a mapping",
+                param_key,
+                trigger_key,
+                type(trigger_data).__name__,
+            )
+            return
         if extra is None and trigger_key.startswith("$"):
             # CONFIG-rule (app model): the `$installationType` trigger is not a
             # parameter but a device field (unitConfiguration). Resolved statically

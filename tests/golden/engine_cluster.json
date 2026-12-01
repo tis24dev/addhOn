@@ -6132,20 +6132,6 @@
       "setParameters"
     ]
   ],
-  "send_specific": [
-    [
-      "startProgram",
-      {
-        "prCode": "1",
-        "prStr": "PROGRAMS.REF.SUPER_COOL",
-        "tempSel": 5
-      },
-      {
-        "remoteActionable": "1"
-      },
-      "PROGRAMS.REF.SUPER_COOL"
-    ]
-  ],
   "send_start": [
     [
       "startProgram",

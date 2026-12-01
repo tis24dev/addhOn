@@ -123,6 +123,21 @@
     }
   },
   "entity": {
+    "event": {
+      "laundry_cycle": {
+        "name": "Ciclo",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "program_finished": "Programa terminado",
+              "care_started": "Fase de cuidado iniciada",
+              "care_finished": "Fase de cuidado terminada",
+              "cycle_ended": "Ciclo concluído"
+            }
+          }
+        }
+      }
+    },
     "sensor": {
       "state": {
         "name": "Estado",
@@ -276,6 +291,15 @@
       "water_hardness": {
         "name": "Dureza da água"
       },
+      "eco_index": {
+        "name": "Índice eco"
+      },
+      "water_efficiency": {
+        "name": "Eficiência hídrica"
+      },
+      "water_saving": {
+        "name": "Poupança de água"
+      },
       "current_wash_cycle": {
         "name": "Ciclo atual"
       },
@@ -290,6 +314,12 @@
       },
       "softener_weight": {
         "name": "Amaciador dispensado"
+      },
+      "liquid_detergent_dose": {
+        "name": "Dose de detergente líquido"
+      },
+      "powder_detergent_dose": {
+        "name": "Dose de detergente em pó"
       },
       "estimated_weight": {
         "name": "Peso estimado"
@@ -344,6 +374,9 @@
       },
       "probe_temp_2": {
         "name": "Temperatura da sonda 2"
+      },
+      "probe_target_temp_1": {
+        "name": "Temperatura alvo da sonda 1"
       },
       "salt_level": {
         "name": "Nível de sal",
@@ -646,6 +679,9 @@
       "dry_clean_needed": {
         "name": "Limpeza do condensador necessária"
       },
+      "water_tank_full": {
+        "name": "Depósito de água cheio"
+      },
       "connectivity": {
         "name": "Conectividade"
       },
@@ -654,6 +690,9 @@
       },
       "preheat": {
         "name": "Pré-aquecimento"
+      },
+      "probe_connected_1": {
+        "name": "Sonda 1 ligada"
       },
       "extra_dry": {
         "name": "Secagem extra em utilização"
@@ -666,6 +705,9 @@
       },
       "eco_express": {
         "name": "Eco express em utilização"
+      },
+      "add_dish": {
+        "name": "Adição de loiça possível"
       },
       "keep_fresh": {
         "name": "Manter fresco"
@@ -850,13 +892,16 @@
         "name": "Boost"
       },
       "sleep": {
-        "name": "Modo de dormir"
+        "name": "Modo noturno"
       },
       "mute": {
-        "name": "Mudo"
+        "name": "Modo Silencioso"
       },
       "eco": {
-        "name": "Eco"
+        "name": "Som das teclas"
+      },
+      "eco_mode": {
+        "name": "Modo ECO"
       },
       "rapid": {
         "name": "Rápido"
@@ -1359,6 +1404,10 @@
     }
   },
   "issues": {
+    "inventory_changed": {
+      "title": "Os aparelhos da sua conta hOn mudaram",
+      "description": "Desde o último carregamento da integração, a lista de aparelhos da sua conta hOn mudou: {added} adicionados, {removed} removidos, {updated} com firmware ou série novos.\n\nRecarregue a integração (Definições > Dispositivos e serviços > Haier hOn > Recarregar) para aplicar a mudança. Este aviso desaparece sozinho após o recarregamento, ou se a lista voltar ao que era."
+    },
     "ref_program_select_replaced": {
       "title": "A lista de programas do frigorífico foi substituída",
       "description": "A lista única de programas do seu frigorífico (`select.…_ref_program`) foi removida, porque o aparelho não funciona assim: Super Cool, Super Freeze, Auto-Set e Modo férias são quatro definições independentes e podem estar ativas ao mesmo tempo, e desligar uma delas desligava as outras três com ela.\n\nAgora são quatro interruptores. A gaveta My Zone tem o seu próprio seletor de modo, e cada predefinição descarregada tem um botão que a envia.\n\n**Qualquer automação ou script que chamava `select.select_option` na entidade antiga precisa de ser atualizado.** Não vai dar erro: o Home Assistant responde a uma chamada para uma entidade que já não existe com um aviso no registo e uma chamada de serviço bem-sucedida, por isso a automação continua a correr e não faz nada.\n\nDispense este aviso depois de verificar."

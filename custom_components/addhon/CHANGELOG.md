@@ -11,6 +11,198 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **No first-poll tolerance for an appliance still without its commands**: when a
+  rate limit stopped the first poll before an appliance whose commands the setup
+  could not load, that appliance was kept without its command entities. The first
+  refresh now fails and Home Assistant retries the setup.
+- **A connection error during the new sign-in keeps its real cause**: with an empty
+  password every error was reported as a generic transport error.
+- **No second 2FA code on the new sign-in**: entering the code step sent another code
+  right after the sign-in that had already sent one. The step now waits for the code
+  already on its way, and a new one goes out only when you ask for it, held back only
+  while the account is rate limited.
+- **The ECO mode switch sees Eco turned on from the hOn app**: an Eco start sent from
+  the app or another phone after Home Assistant started was not seen until a reload, so
+  the switch stayed off. It now reads the last start the cloud reports at every
+  update, with no extra request.
+- **The error explanation follows a change of language and survives a failed request**:
+  the help text of an active error was asked for once per error code, so it stayed
+  missing after Home Assistant changed language, or after a request that failed. It is
+  now asked again in the new language, and a failed request is retried once at the
+  next update. An answer without text is not asked again.
+- **An appliance whose controls could not be loaded at start still retries the setup**:
+  the first update keeps an appliance that fails it for a passing reason, with what the
+  setup had read. On an appliance whose controls had failed to load at setup and failed
+  again on that first update, this kept it without its controls until a reload. Such
+  an appliance now makes the setup retry, as before, until its controls load.
+- **A cycle event no longer fires early, or twice, when the reading flickers**: if the
+  washer's state changed and came back within the 10 seconds an event waits, the first
+  wait still fired, after less than 10 seconds on that state, and the second fired the
+  same event again. A new reading now cancels the waits of the previous one, so the
+  event fires once, after a full 10 seconds.
+- **The appliances notice also watches an account set up with no appliances**: on an
+  account that had none when Home Assistant started, the six-hourly check never ran, so
+  the first appliance added to it never raised the notice in Repairs. It now does.
+- **Asking for a new two-step code respects the sign-in pause**: with the app's current
+  sign-in, a new code is a new sign-in with the password, yet it went out even while the
+  cloud was rate-limiting the account. It now waits like every other sign-in: refused
+  while the account is held back, it lengthens the pause if the cloud refuses it again,
+  and a request right after the first sign-in waits the few seconds left between two
+  sign-ins.
+- **A refused request no longer asks to re-authenticate when the session was just
+  renewed**: with the app's current sign-in, a request refused with the tokens of a
+  moment before, while another request was renewing the session, asked for a
+  re-authentication. It now retries with the renewed session, and asks only when the
+  session in use is the one refused.
+- **A renewal answer with malformed tokens keeps the working session**: with the app's
+  current sign-in, a renewal answer whose tokens were not text was taken as a success
+  and its values sent as the session, so the next requests were refused. It is now an
+  unreadable answer: the tokens held are kept and the renewal is tried again later.
+- **A sign-in answer the cloud garbles is retried, not taken for a wrong password**:
+  with the app's current sign-in, an answer that is not the expected data (a web page
+  instead of the sign-in reply, for instance) was read as a refused password and asked
+  for a re-authentication. It is now an unreadable answer, and the next update tries
+  again.
+- **The air-conditioner switch named "Eco" is now "Key beep"**: it never controlled an
+  eco mode: it switches the beep the unit makes on each command (#152). The real ECO mode
+  of the hOn app is the new "ECO mode" switch. The entity ID does not change, so
+  automations keep working, but they may deserve a second look.
+- **The error sensor carries the app's explanation of the error**: when a washer,
+  washer-dryer or dryer reports a new error, addhOn asks the hOn cloud for the same help
+  the app shows, and puts its title and steps in the `title` and `steps` attributes of
+  the error sensor, in the language Home Assistant is set to. It is asked once per error
+  code, in the background, so the regular updates never wait for it. If the cloud has no
+  text, the sensor simply shows the code.
+- **The error sensor of washers, washer-dryers and dryers shows the code the app
+  shows**: the appliance reports its faults as a set of bits, and the app turns that into
+  an error code. The sensor showed the raw value instead, so a fault could read as a
+  number the app never displays. It now shows the same code as the app, and its new
+  `codes` attribute lists every fault when more than one is active. "No error" ('0' or
+  '00') reads as before. The Laundry Centre keeps its raw values.
+- **New ECO mode switch for air conditioners, as the official app does it**: on units
+  whose programmes offer Eco, a new switch restarts the running mode with Eco on or off,
+  the way the app's programme screen sends it. Turning it on also sets what the app sets
+  with it: the temperature and louvres the programme's own eco rule fixes (26 °C in
+  cooling and 20 °C in heating on the units seen so far), the programme's first fan
+  speed, and Rapid, Silent and Mute off. Turning it off restarts the mode with its own default temperature. The
+  unit does not report Eco, so the switch shows it on, as the app does, while the last
+  start sent it and the temperature, fan and louvres still match the rule: changing one
+  of them shows it off. The switch is available only while the unit is on, so it never
+  switches the unit on. The existing Eco switch (`echoStatus`) is unchanged.
+- **Download Diagnostics notes option slots the cloud pushed untranslated**: when a
+  realtime update names a numbered option slot (`opt1` to `opt9`) that the appliance's
+  option map gives a real name, the diagnostics file now lists the slot, that name and
+  when it arrived, so a maintainer can see it. Nothing changes in Home Assistant: the
+  value is not renamed or translated, as in the official app.
+- **New "Water tank full" problem sensor for tumble dryers**: on a dryer whose status
+  reports the `message` field, a binary sensor turns on when the cloud signals that the
+  condensed-water tank is full, the same signal the official app uses for its "water tank
+  full" popup. Washers and washer-dryers do not get it, since the same field means
+  something else there.
+- **The replacement login token is also taken from inside the appliance list**: besides
+  the top of an answer, the hOn cloud can put the replacement for the short-lived login
+  token inside one of the answer's sections, as it does in the appliance list. addhOn
+  now picks it up there too and switches to it at once.
+- **A rule written for a setting as a plain value no longer stops the commands from
+  loading**: a rule in the cloud's command list whose entry for a setting is not written
+  as a table made the whole list fail to load, and the appliance came up without its
+  controls. That entry alone is now skipped, and the other rules keep working.
+- **Washers and washer-dryers show the programme's suggested detergent dose**: two new
+  sensors, disabled by default, report the liquid and the powder detergent dose the
+  programme catalogue suggests for the programme under way, or the one selected when none
+  is under way, in quarters of a dose (the official app shows them as 2/4, for example).
+  They appear on machines whose catalogue declares them.
+- **Dishwashers show the programme's eco index, water efficiency and water saving**: three
+  new sensors, disabled by default, report the ratings the programme catalogue gives the
+  programme under way, or the one selected when none is under way: the eco index, the
+  water efficiency rating and the water saving against washing by hand, in percent. They
+  appear on dishwashers whose catalogue declares them.
+- **Dishwashers show whether dishes can still be added**: a new binary sensor reports
+  whether dishes can still be added to the running cycle, as the official app shows it.
+  It appears only on dishwashers that report it.
+- **Ovens show the meat probe's target temperature and whether the probe is connected**:
+  a new sensor reports the temperature probe 1 is set to reach, and a new binary sensor
+  reports whether probe 1 is connected, as the official app reads it. Each one appears
+  only on ovens that report it.
+- **A malformed rule no longer stops an appliance's commands from loading**: a rule in the
+  cloud's command list whose trigger is not written as a table made the whole list fail
+  to load, and the appliance came up without its controls. That rule alone is now
+  skipped, and the others keep working.
+- **The login token the cloud hands back with an answer is used, as the official app
+  does**: the hOn cloud can return a replacement for the short-lived login token inside
+  an ordinary answer. The app switches to it at once; addhOn ignored it and kept sending
+  the old one until its own renewal. addhOn now switches to it too, with either sign-in,
+  and renews the token when the replacement is about to expire.
+- **Resuming a paused washer or washer-dryer sends `restartGN` only after a night wash,
+  as the official app does**: the app resumes with `pause` alone, and adds `restartGN`
+  only when the night wash is on. addhOn sent `restartGN` on every resume of the models
+  whose schema has it. On a Hoover washer a resume carrying it did not restart the
+  programme, and one with `pause` alone did. Models without `restartGN` are unchanged.
+- **Every device of a multi-zone appliance follows its realtime updates**: the zone devices
+  of one appliance share its update channel, and only the first one created took each
+  update, so the others, the main device among them, changed only at the next poll (up to
+  a minute later). Every device of the appliance now takes each update.
+- **Realtime updates come back right after the cloud refuses the login token**: when the
+  realtime channel refused the token as unauthorized, addhOn kept reconnecting with the
+  same token for about 15 seconds, and then rebuilt the connection still with it unless
+  the token was due to expire. It now refreshes the token and rebuilds the connection at
+  the next check (within 5 seconds), and backs off if the refresh fails.
+- **Favourites saved in the hOn app keep their settings**: a favourite stores its values
+  inside the saved command, and addhOn read them only beside it, so a favourite programme
+  started with the programme's defaults. Both places are read now.
+- **A notice in Repairs when the appliances of the account change**: an appliance added
+  to or removed from the hOn account, or one that got a new firmware or series, showed
+  up only after a restart. addhOn now checks the appliance list every 6 hours and, when
+  the same change is seen twice in a row, raises a notice in Settings > Repairs asking
+  to reload the integration. The notice clears itself after the reload, or if the list
+  goes back to how it was.
+- **Sessions are renewed before the cloud refuses them**: the hOn session carries two
+  tokens, and addhOn renewed it only on the longer-lived one (8 hours), while the other
+  ends after 4 hours (15 minutes with the app's new sign-in). For the last hours of
+  every session each request was first refused, then repeated after a renewal. The
+  renewal now follows whichever token ends first.
+- **One slow appliance no longer stops the whole integration from starting**: if an
+  appliance could not be refreshed right after setup because of a network problem, a
+  rate limit or a server error, the whole integration failed to start and Home
+  Assistant retried it. That appliance now starts with the state read moments earlier
+  during setup, and the next update refreshes it.
+- **Fewer sign-ins with the password, and none while the cloud is rate-limiting**:
+  addhOn signed in again with the password as soon as a token refresh failed, even
+  when the refresh had only been turned away by a rate limit or a server error, and
+  nothing kept two sign-ins apart. Such a refresh now just waits for the next try;
+  two sign-ins of the same account are at least 15 seconds apart; after a sign-in
+  refused for too many requests the next one waits 1 minute, then 2, 4, 8 and up to 15,
+  until one succeeds. A poll that meets a rate limit stops there instead of retrying
+  three times per appliance.
+- **Cycle events for washers and washer-dryers**: a new "Cycle" event entity fires
+  "Program finished" (with whether a care phase follows), "Care phase started",
+  "Care phase finished" (anti-crease or Keep Fresh) and "Cycle ended", for use in
+  automations. Each event fires only once the appliance has held that state for 10
+  seconds, and none fires from the state found when Home Assistant starts. The event
+  carries the programme, the phase and, when Home Assistant saw the cycle start, its
+  duration in minutes.
+- **New setups and re-authentications sign in the way the hOn app does today**: the
+  official app no longer signs in the way addhOn has so far. A new setup, and any
+  re-authentication, now uses the app's current sign-in; tested live, appliances,
+  realtime updates and session renewal work the same. Existing setups keep the previous
+  sign-in until they need to re-authenticate, so nothing changes for them now. If a new
+  setup or a re-authentication fails, please report it with the error code shown.
+- **Haier washer-dryers (HQD platform) dry when started with a dry level**: the start
+  carried the programme's default "dry programme" flag, off, whenever no drying time went
+  with the level, and on such a machine that start washed only. The flag now follows the
+  drying as the app's Haier screen sends it: on with a dry level or a drying time, off
+  without. Candy and Hoover washer-dryers, whose programmes have no such flag, are
+  unchanged. If a Haier washer-dryer started from Home Assistant still washes only, or
+  dries when it should not, please report it with the diagnostics file.
+- **Air-conditioner Rapid, Silent and Night switches work together as in the hOn app**:
+  turning Rapid on now turns Night off, turning Night on turns Rapid and the display
+  off, turning Night off turns the display back on, and turning Silent on turns Rapid
+  off. Rapid already turned Silent off by itself on the unit, so that is left to it.
+  The fan speed is never changed.
+- **Two air-conditioner switches take the names the hOn app gives them**: `muteStatus`,
+  shown as "Mute", is the app's "Silent mode", and `silentSleepStatus`, shown as "Sleep
+  mode", is the app's "Night mode". The names follow the app's own texts in every
+  language; the entities and their IDs are unchanged.
 - **Washer-dryer and air-conditioner program starts carry the programme's rules, as the
   official app's do** (#150): the app sends the programme's `programRules` back in every
   washer-dryer and air-conditioner start, and addhOn left them out. They now ride those

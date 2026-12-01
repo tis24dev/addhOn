@@ -36,6 +36,8 @@ from .phase import PhaseTracker, phase
 from .transport.api import HonApi
 from .transport.auth import MFAChallengeRequired, NativeAuthError
 from .transport.connection import HonConnection
+from .transport.values import AUTH_BACKEND_SALESFORCE
+from .inventory import inventory_signature
 from ..error_codes import (
     APPLIANCE_DATA_MALFORMED,
     HonCodedError,
@@ -196,12 +198,14 @@ class NativeHon:
         minimal: bool = False,
         auth_trace: Any = None,
         catalog_repository: CommandCatalogRepository | None = None,
+        auth_backend: str = AUTH_BACKEND_SALESFORCE,
     ) -> None:
         self._email = email
         self._password = password
         self._session = session
         self._mobile_id = mobile_id
         self._refresh_token = refresh_token
+        self._auth_backend = auth_backend
         self._enable_mqtt = enable_mqtt
         # minimal=True (config-flow validation): authenticate + load_appliances only,
         # skip the per-appliance command/attribute/statistics loads (issue #30). The
@@ -290,6 +294,8 @@ class NativeHon:
         # reason `_setup_drops` is (a diagnostics download reads it from HA's loop).
         self._setup_unconnected: tuple[dict, ...] = ()
         self._wine_cellar_key: str | None = None
+        # None until setup() reads the appliance list (an empty list gives {}).
+        self.inventory_signature: dict | None = None
 
     async def __aenter__(self) -> "NativeHon":
         return await self.create()
@@ -326,6 +332,7 @@ class NativeHon:
                 refresh_token=self._refresh_token,
                 auth_trace=self._auth_trace,
                 phase_tracker=self._phase_tracker,
+                auth_backend=self._auth_backend,
             ).create()
             self._api = HonApi(self._connection)
             await self.setup()
@@ -680,6 +687,8 @@ class NativeHon:
         with phase("load_appliances", self._phase_tracker):
             async with budgeted(APPLIANCE_LIST):
                 appliances = await self.api.load_appliances()
+        # The baseline of the periodic inventory check (client/inventory.py).
+        self.inventory_signature = inventory_signature(appliances)
         self._setup_phase = "load_appliance"
         for appliance in appliances:
             # Guard a non-dict element BEFORE appliance.get(...)/appliance.copy() can

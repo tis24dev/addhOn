@@ -6,7 +6,7 @@
 DOMAIN = "addhon"
 
 # Supported platforms
-PLATFORMS = ["climate", "sensor", "binary_sensor", "switch", "select", "button", "number", "fan", "water_heater", "date", "time"]
+PLATFORMS = ["climate", "sensor", "binary_sensor", "switch", "select", "button", "number", "fan", "water_heater", "date", "time", "event"]
 
 # Update interval in seconds
 # NOTE: the initial setup + first fetch takes ~22s on a slow cloud.
@@ -224,6 +224,10 @@ CONF_ENABLE_EXPERIMENTAL = "enable_experimental"
 # Temporary config-flow field. It enables one bounded sign-in trace and is stripped
 # before credentials are validated or persisted.
 CONF_AUTH_DIAGNOSTICS = "auth_diagnostics"
+# Entry data: which sign-in the entry uses ("salesforce" when absent, or "ciam";
+# client/transport/values.py). New entries and reauths write "ciam" (decision of
+# 2026-12-01); entries without the key stay on Salesforce.
+CONF_AUTH_BACKEND = "auth_backend"
 
 # --- Air conditioner attributes -----------------------------------------------
 # Confirmed from the diagnostics of the AS35PBPHRA-PRE device

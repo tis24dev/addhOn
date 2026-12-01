@@ -496,6 +496,19 @@ class RefreshTest(unittest.TestCase):
         auth = self._auth([FakeResp(status=400)])
         self.assertFalse(asyncio.run(auth.refresh()))
 
+    def test_refresh_held_back_by_a_rate_limit_or_a_server_fault_is_transient(self) -> None:
+        # Owner's decision of 2026-11-27: a refresh the cloud did not even judge must
+        # not be answered with a sign-in with the password (connection._check_headers
+        # falls back to authenticate() only on False).
+        from custom_components.addhon.error_codes import RATE_LIMITED, SERVER_ERROR, classify
+
+        for status, code in ((429, RATE_LIMITED), (500, SERVER_ERROR), (503, SERVER_ERROR)):
+            with self.subTest(status=status):
+                auth = self._auth([FakeResp(status=status)])
+                with self.assertRaises(RuntimeError) as caught:
+                    asyncio.run(auth.refresh())
+                self.assertIs(code, classify(caught.exception))
+
     def test_refresh_sends_token_in_body_not_query_string(self) -> None:
         # Finding 8: the refresh_token must be sent in the FORM BODY (data=), not the
         # query string (params=), where it would leak into proxy/access logs and

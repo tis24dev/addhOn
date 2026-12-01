@@ -356,6 +356,33 @@ class HonCommand:
         appliance_type = getattr(self._appliance, "appliance_type", "")
         return self._name == "startProgram" and appliance_type in ("WM", "WD", "TD")
 
+    def _is_washer_resume(self) -> bool:
+        """A `resumeProgram` of a washer (WM) or washer-dryer (WD)."""
+        appliance_type = getattr(self._appliance, "appliance_type", "")
+        return self._name == "resumeProgram" and appliance_type in ("WM", "WD")
+
+    def _night_wash_on(self) -> bool:
+        """The shadow's `nightWashStatus` reads '1', compared as the app compares it."""
+        attributes = getattr(self._appliance, "attributes", None)
+        shadow = attributes.get("parameters") if isinstance(attributes, Mapping) else None
+        if not isinstance(shadow, Mapping):
+            return False
+        status = shadow.get("nightWashStatus")
+        return status is not None and str(status) == "1"
+
+    def _drop_unarmed_restart(self, params: dict[str, str | float]) -> None:
+        """A washer resume carries `restartGN` only after a night wash, as the app's.
+
+        `getWmWdSendCommandPayload` (apk2 decomp.txt:1361985-1362041) sends a resume as
+        `{pause: 0}` and adds `restartGN: '1'` only when the shadow's `nightWashStatus`
+        is '1' and the category declares `restartGN`. The fixed node otherwise rode
+        every resume. On a Hoover HW 411AMC a resume with `restartGN` did not resume
+        and one with `pause` alone did (hon-revived issue #28, compared in
+        apk2/analysis/repo-esterni-2026-11-27/B-hon-revived.md 5a).
+        """
+        if self._is_washer_resume() and not self._night_wash_on():
+            params.pop("restartGN", None)
+
     def _program_label_to_send(self, program_label: str | None) -> str:
         """`attributes.prStr` of a laundry start, as the app names the programme.
 
@@ -682,12 +709,30 @@ class HonCommand:
             params["dryTime"] = "0"
             params["dryProgFlag"] = "1"
 
-    async def send_specific(self, param_names: list[str]) -> bool:
-        params: dict[str, str | float] = {}
-        for key, parameter in self._parameters.items():
-            if key in param_names or parameter.mandatory:
-                params[key] = parameter.value
-        return await self.send_parameters(params)
+    def _apply_hqd_dry_flag(self, params: dict[str, str | float]) -> None:
+        """`dryProgFlag` follows the drying on an HQD washer-dryer, as the Haier screen.
+
+        `checkWashParameters` (apk2 decomp.txt:4870836), run by the start of the app's
+        screen for HQD Haier appliances (@4862712): drying on puts `dryProgFlag '1'`
+        (@4870946-4870966), drying off `'0'` (@4870888-4870900). Here drying is on when
+        the body leaves with a dry level or a drying time above 0. The schema's default
+        '0' otherwise rode a start with a level and no time, and on an HQD washer-dryer
+        (HWD80-B14959U1-S, hon-revived issue #106) that start washed only; with '1' it
+        washed and dried. The HQD duration already counts the drying
+        (`hqd_duration.programme_duration`). Only where the category declares a
+        settable flag: a fixed one (the drying-only programmes' '1') stays, and the CHG
+        washer-dryers, whose schemas carry no flag, are unchanged
+        (apk2/analysis/repo-esterni-2026-11-27/F-dryprogflag-wd.md).
+        """
+        if getattr(self._appliance, "appliance_type", "") != "WD" or not self._is_hqd():
+            return
+        node = self._parameters.get("dryProgFlag")
+        if node is None or node.group != "parameters" or isinstance(node, HonParameterFixed):
+            return
+        drying = (
+            _js_number(params.get("dryLevel")) > 0 or _js_number(params.get("dryTime")) > 0
+        )
+        params["dryProgFlag"] = "1" if drying else "0"
 
     async def _send_parameters(
         self,
@@ -753,6 +798,10 @@ class HonCommand:
             and params.command is self
         ):
             params = self.canonical_exact_payload(params)
+        if "restartGN" in params and self._is_washer_resume():
+            # On a copy, as the delay below: a payload the caller keeps stays whole.
+            params = self.canonical_exact_payload(params)
+            self._drop_unarmed_restart(params)
         ancillary = (
             self.ancillary_parameters()
             if ancillary_params is None
@@ -796,6 +845,7 @@ class HonCommand:
                 ancillary["energyLabel"] = "0"
             self._add_dryer_duration(params, ancillary)
             self._apply_dry_mode(params, chosen_options)
+            self._apply_hqd_dry_flag(params)
         # Only a washer, washer-dryer or dryer start names its programme; every other
         # body keeps its shape.
         extra: dict[str, str] = {}

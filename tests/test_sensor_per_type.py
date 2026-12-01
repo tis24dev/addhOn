@@ -217,7 +217,8 @@ class PerTypeTableTest(unittest.TestCase):
              "delay_time", "errors", "total_washes", "total_water", "total_energy",
              "current_energy", "current_water", "current_wash_cycle",
              "remaining_rinses", "detergent_level", "detergent_weight",
-             "softener_weight", "estimated_weight"],
+             "softener_weight", "liquid_detergent_dose", "powder_detergent_dose",
+             "estimated_weight"],
         )
 
     def test_wd_is_wm_plus_dry_level(self) -> None:
@@ -228,7 +229,8 @@ class PerTypeTableTest(unittest.TestCase):
              "loading_percentage", "delay_time", "errors", "total_washes", "total_water",
              "total_energy", "current_energy", "current_water", "current_wash_cycle",
              "remaining_rinses", "detergent_level", "detergent_weight",
-             "softener_weight", "estimated_weight"],
+             "softener_weight", "liquid_detergent_dose", "powder_detergent_dose",
+             "estimated_weight"],
         )
 
     def test_td_keys(self) -> None:
@@ -955,6 +957,215 @@ class AcEnergyAndPowerTest(unittest.IsolatedAsyncioTestCase):
                 clock[0] = 1006.0
                 attributes["acInput"] = 395
                 self.assertEqual(power.native_value, 395.0)
+
+
+async def _build_entities(
+    platform: str, app_type: str, attributes: dict, appliance=None, coordinator=None
+) -> dict:
+    """Entities of one appliance by unique_id, the account-level ones left out."""
+    from importlib import import_module
+
+    from custom_components.addhon.const import DOMAIN
+
+    module = import_module(f"custom_components.addhon.{platform}")
+    uid = f"{app_type.lower()}-1"
+    data = {uid: {"type": app_type, "name": app_type, "attributes": attributes, "settings": {}}}
+    if appliance is not None:
+        data[uid]["appliance"] = appliance
+    if coordinator is None:
+        coordinator = FakeCoordinator(data)
+    else:
+        coordinator.data = data
+    hass = FakeHass({DOMAIN: {"entry-1": {"coordinator": coordinator, "client": None}}})
+    added: list = []
+    await module.async_setup_entry(hass, FakeEntry(), added.extend)
+    return {
+        e._attr_unique_id: e for e in added if not getattr(e, "_addhon_account", False)
+    }
+
+
+class OvenProbeReadingsTest(unittest.IsolatedAsyncioTestCase):
+    """Probe 1 target and connection: built only where the oven's shadow has them."""
+
+    async def test_target_reads_the_probe_setpoint_in_celsius(self) -> None:
+        entities = await _build_entities(
+            "sensor", "OV", {"tempEmployedProbe1": "41", "tempSelEmployedProbe1": "65"}
+        )
+        target = entities["ov-1_probe_target_temp_1"]
+        self.assertEqual(target.native_value, 65.0)
+        description = target.entity_description
+        from homeassistant.const import UnitOfTemperature
+
+        self.assertEqual(description.native_unit_of_measurement, UnitOfTemperature.CELSIUS)
+        self.assertEqual(description.device_class, "temperature")
+        # A setpoint is not graphed as a measurement.
+        self.assertIsNone(description.state_class)
+
+    async def test_target_absent_from_the_shadow_builds_nothing(self) -> None:
+        entities = await _build_entities("sensor", "OV", {"tempEmployedProbe1": "41"})
+        self.assertNotIn("ov-1_probe_target_temp_1", entities)
+
+    async def test_connection_is_on_only_at_one(self) -> None:
+        attributes = {"connectionStatusEmployedProbe1": "1"}
+        entities = await _build_entities("binary_sensor", "OV", attributes)
+        probe = entities["ov-1_probe_connected_1"]
+        self.assertEqual(probe.entity_description.device_class, "connectivity")
+        self.assertIs(probe.is_on, True)
+        attributes["connectionStatusEmployedProbe1"] = "0"
+        self.assertIs(probe.is_on, False)
+
+    async def test_connection_absent_from_the_shadow_builds_nothing(self) -> None:
+        entities = await _build_entities("binary_sensor", "OV", {"preheatStatus": "0"})
+        self.assertNotIn("ov-1_probe_connected_1", entities)
+
+
+class DishwasherAddDishTest(unittest.IsolatedAsyncioTestCase):
+    """Whether dishes can still be added, gated on the shadow."""
+
+    async def test_add_dish_is_on_only_at_one(self) -> None:
+        attributes = {"addDishStatus": "1"}
+        entities = await _build_entities("binary_sensor", "DW", attributes)
+        add_dish = entities["dw-1_add_dish"]
+        self.assertIs(add_dish.is_on, True)
+        attributes["addDishStatus"] = "0"
+        self.assertIs(add_dish.is_on, False)
+
+    async def test_add_dish_absent_from_the_shadow_builds_nothing(self) -> None:
+        entities = await _build_entities("binary_sensor", "DW", {"doorStatus": "0"})
+        self.assertNotIn("dw-1_add_dish", entities)
+
+
+def _category(ancillaries: dict, selected: bool = False):
+    """A startProgram programme: its raw `ancillaryParameters` group."""
+    return types.SimpleNamespace(ancillary_group=ancillaries, selected_explicitly=selected)
+
+
+def _catalog_appliance(categories: dict, active: str, selected: bool = True):
+    """An appliance whose `startProgram` is programme `active` of `categories`."""
+    command = categories[active]
+    command.selected_explicitly = selected
+    command.categories = categories
+    return types.SimpleNamespace(commands={"startProgram": command})
+
+
+def _fixed(value: str) -> dict:
+    return {"typology": "fixed", "fixedValue": value}
+
+
+class DishwasherProgrammeRatingsTest(unittest.IsolatedAsyncioTestCase):
+    """Eco index, water efficiency and saving, read off the programme catalogue."""
+
+    _KEYS = ("eco_index", "water_efficiency", "water_saving")
+
+    def _appliance(self, selected: bool = True):
+        return _catalog_appliance(
+            {
+                "eco": _category({"ecoIndex": _fixed("4.5"), "waterEfficiency": _fixed("4"),
+                                  "waterSaving": _fixed("78")}),
+                "intensive": _category({"ecoIndex": _fixed("2"), "waterEfficiency": _fixed("2"),
+                                        "waterSaving": _fixed("40")}),
+                "rinse": _category({}),
+            },
+            active="eco",
+            selected=selected,
+        )
+
+    async def test_created_from_the_catalogue_not_the_shadow(self) -> None:
+        entities = await _build_entities("sensor", "DW", {"machMode": "1"}, self._appliance())
+        for key in self._KEYS:
+            with self.subTest(key=key):
+                description = entities[f"dw-1_{key}"].entity_description
+                self.assertFalse(description.entity_registry_enabled_default)
+        self.assertEqual(
+            entities["dw-1_water_saving"].entity_description.native_unit_of_measurement, "%"
+        )
+
+    async def test_not_created_where_no_programme_declares_them(self) -> None:
+        appliance = _catalog_appliance({"rinse": _category({})}, active="rinse")
+        shadow = {"ecoIndex": "3", "waterEfficiency": "4", "waterSaving": "78"}
+        entities = await _build_entities("sensor", "DW", shadow, appliance)
+        for key in self._KEYS:
+            self.assertNotIn(f"dw-1_{key}", entities)
+
+    async def test_programme_under_way_wins_over_the_selection(self) -> None:
+        from custom_components.addhon.const import PROGRAM_PENDING_STORE
+
+        attributes = {"machMode": "2"}
+        coordinator = FakeCoordinator({})
+        setattr(coordinator, PROGRAM_PENDING_STORE, {"dw-1": "intensive"})
+        entities = await _build_entities(
+            "sensor", "DW", attributes, self._appliance(), coordinator
+        )
+        self.assertEqual(entities["dw-1_eco_index"].native_value, 4.5)
+        self.assertEqual(entities["dw-1_water_efficiency"].native_value, 4.0)
+        self.assertEqual(entities["dw-1_water_saving"].native_value, 78.0)
+        # Back at rest, the programme selected for the next start answers.
+        attributes["machMode"] = "1"
+        self.assertEqual(entities["dw-1_eco_index"].native_value, 2.0)
+        self.assertEqual(entities["dw-1_water_saving"].native_value, 40.0)
+
+    async def test_a_selected_programme_without_the_key_reads_unknown(self) -> None:
+        from custom_components.addhon.const import PROGRAM_PENDING_STORE
+
+        coordinator = FakeCoordinator({})
+        setattr(coordinator, PROGRAM_PENDING_STORE, {"dw-1": "rinse"})
+        entities = await _build_entities(
+            "sensor", "DW", {"machMode": "1"}, self._appliance(), coordinator
+        )
+        self.assertIsNone(entities["dw-1_eco_index"].native_value)
+
+    async def test_a_default_programme_nobody_chose_reads_unknown(self) -> None:
+        entities = await _build_entities(
+            "sensor", "DW", {"machMode": "1"}, self._appliance(selected=False)
+        )
+        for key in self._KEYS:
+            self.assertIsNone(entities[f"dw-1_{key}"].native_value)
+
+
+class WashDetergentDoseTest(unittest.IsolatedAsyncioTestCase):
+    """The programme's detergent doses on washers and washer-dryers, off the catalogue."""
+
+    def _appliance(self):
+        return _catalog_appliance(
+            {
+                "cotton": _category({"liquidDetergentDose": _fixed("2"),
+                                     "powderDetergentDose": _fixed("3")}),
+                "wool": _category({"liquidDetergentDose": _fixed("1")}),
+            },
+            active="cotton",
+        )
+
+    async def test_doses_read_the_programme_off_by_default(self) -> None:
+        from custom_components.addhon.const import PROGRAM_PENDING_STORE
+
+        for app_type in ("WM", "WD"):
+            with self.subTest(app_type=app_type):
+                uid = app_type.lower()
+                attributes = {"machMode": "2"}
+                coordinator = FakeCoordinator({})
+                setattr(coordinator, PROGRAM_PENDING_STORE, {f"{uid}-1": "wool"})
+                entities = await _build_entities(
+                    "sensor", app_type, attributes, self._appliance(), coordinator
+                )
+                liquid = entities[f"{uid}-1_liquid_detergent_dose"]
+                powder = entities[f"{uid}-1_powder_detergent_dose"]
+                self.assertEqual(liquid.native_value, 2.0)
+                self.assertEqual(powder.native_value, 3.0)
+                for entity in (liquid, powder):
+                    description = entity.entity_description
+                    self.assertFalse(description.entity_registry_enabled_default)
+                    self.assertIsNone(description.native_unit_of_measurement)
+                # At rest, the selected programme: wool declares no powder dose.
+                attributes["machMode"] = "1"
+                self.assertEqual(liquid.native_value, 1.0)
+                self.assertIsNone(powder.native_value)
+
+    async def test_doses_absent_from_the_catalogue_build_nothing(self) -> None:
+        appliance = _catalog_appliance({"cotton": _category({})}, active="cotton")
+        shadow = {"liquidDetergentDose": "2", "powderDetergentDose": "3"}
+        entities = await _build_entities("sensor", "WM", shadow, appliance)
+        self.assertNotIn("wm-1_liquid_detergent_dose", entities)
+        self.assertNotIn("wm-1_powder_detergent_dose", entities)
 
 
 if __name__ == "__main__":

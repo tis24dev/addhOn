@@ -65,7 +65,7 @@ from .oauth import (
     oauth_done_fragment,
     parse_remoting_result,
 )
-from .tokens import parse_token_fragment, token_expiry
+from .tokens import parse_token_fragment, renewal_due, token_expiry, tokens_expired
 from .values import API_URL
 
 _LOGGER = logging.getLogger(__name__)
@@ -159,6 +159,10 @@ class _NoAuthNeeded(Exception):
 class HonAuth:
     """Native hOn login flow. Assembles the pieces + the HTTP orchestration."""
 
+    # A session the cloud refuses is recovered by a new sign-in with the stored
+    # password (HonConnection's re-auth ladder). CiamAuth answers False.
+    allows_password_relogin = True
+
     def __init__(
         self,
         session,
@@ -220,13 +224,13 @@ class HonAuth:
     def token_is_expired(self) -> bool:
         now = datetime.now(timezone.utc).timestamp()
         deadline = self._opaque_deadline() if self._access_expiry is None else self._access_expiry
-        return now >= deadline
+        return tokens_expired(now, deadline, self.cognito_token)
 
     @property
     def token_expires_soon(self) -> bool:
         now = datetime.now(timezone.utc).timestamp()
         deadline = self._opaque_deadline() if self._access_expiry is None else self._access_expiry
-        return now >= deadline - _REFRESH_SKEW_SECONDS
+        return renewal_due(now, deadline, _REFRESH_SKEW_SECONDS, self.cognito_token)
 
     def _ua(self, extra: dict | None = None) -> dict:
         headers = {"user-agent": USER_AGENT}
@@ -801,6 +805,14 @@ class HonAuth:
         ) as resp:
             if resp.status >= 400:
                 self._diagnostic_response("refresh", resp, b"", started)
+                # A refresh held back by a rate limit or a server fault says nothing
+                # about the token: raised transient (the texts connection.py raises for
+                # the same statuses), so the connection does not answer it with a
+                # sign-in with the password (owner's decision of 2026-11-27).
+                if resp.status == 429:
+                    raise RuntimeError("hOn rate limited (status 429)")
+                if resp.status >= 500:
+                    raise RuntimeError(f"hOn server error (status {resp.status})")
                 return False
             data = await resp.json(content_type=None)
             self._diagnostic_response("refresh", resp, b"", started)

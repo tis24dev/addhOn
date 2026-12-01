@@ -182,17 +182,38 @@ class ReauthFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("abort", result["type"])
         self.assertEqual("reauth_successful", result["reason"])
         # validate_input got the existing email + the new password
-        self.assertEqual({"email": "person@example.com", "password": "new-pass"}, seen)
+        self.assertEqual(
+            {"email": "person@example.com", "password": "new-pass", "auth_backend": "ciam"}, seen
+        )
         # the entry is updated keeping the email, changing the password, and persisting
         # the refresh token returned by validate_input (so 2FA isn't re-prompted).
         self.assertEqual(
             {
                 "email": "person@example.com",
                 "password": "new-pass",
+                "auth_backend": "ciam",
                 "refresh_token": "rt-123",
             },
             flow.calls["update"]["data"],
         )
+
+    async def test_reauth_moves_the_entry_to_the_ciam_sign_in(self) -> None:
+        # Decision of 2026-12-01: a reauth signs in through the CIAM and the entry
+        # keeps it, whatever it used before.
+        seen = {}
+
+        async def ok(hass, data, **kwargs):
+            seen.update(data)
+            return {"title": "x", "appliance_count": 1, "refresh_token": "S-1"}
+
+        self._patch_validate(ok)
+        entry = _FakeEntry()  # a Salesforce entry: no auth_backend key
+        flow = _make_flow(entry)
+
+        await flow.async_step_reauth_confirm({"password": "new-pass"})
+
+        self.assertEqual("ciam", seen["auth_backend"])
+        self.assertEqual("ciam", flow.calls["update"]["data"]["auth_backend"])
 
     async def test_reauth_invalid_auth_reshows_form(self) -> None:
         from custom_components.addhon.config_flow import InvalidAuth

@@ -206,7 +206,7 @@ class UserStepErrorCodeTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(
-            seen["data"], {"email": "p@example.com", "password": "x"}
+            seen["data"], {"email": "p@example.com", "password": "x", "auth_backend": "ciam"}
         )
         self.assertTrue(seen["auth_diagnostics"])
         marker = _schema_marker(res, cf.CONF_AUTH_DIAGNOSTICS)
@@ -236,6 +236,7 @@ class UserStepErrorCodeTest(unittest.IsolatedAsyncioTestCase):
             {
                 "email": "p@example.com",
                 "password": "x",
+                "auth_backend": "ciam",
                 "refresh_token": "rt",
             },
         )
@@ -280,7 +281,7 @@ class ReauthStepErrorCodeTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             seen["data"],
-            {"email": "person@example.com", "password": "x"},
+            {"email": "person@example.com", "password": "x", "auth_backend": "ciam"},
         )
         self.assertTrue(seen["auth_diagnostics"])
         marker = _schema_marker(res, cf.CONF_AUTH_DIAGNOSTICS)

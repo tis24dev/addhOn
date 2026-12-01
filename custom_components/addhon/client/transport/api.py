@@ -43,7 +43,7 @@ from .command_catalog import (
 from .connection import HonConnection
 from .parse import APPLIANCE_LIST_PATH, parse_appliance_list, probe_appliance_list
 from .tokens import token_person_account_id
-from .values import API_URL
+from .values import API_URL, CONFIG_MICROSERVICE
 from ...debug_utils import redact_identity, safe_key_names, structure_only
 from ...error_codes import APPLIANCE_LIST_EMPTY, classify
 
@@ -191,6 +191,16 @@ def _note_command(
             )
     except Exception:  # noqa: BLE001 - diagnostics only
         _LOGGER.debug("Cycle log failed", exc_info=True)
+
+
+def _note_sent(appliance: Any, data: dict[str, Any]) -> None:
+    """Hand an accepted body to the appliance (`HonAppliance.note_sent_command`), which
+    keeps the last start for the AC's Eco switch. Never raises."""
+    try:
+        if callable(note := getattr(appliance, "note_sent_command", None)):
+            note(data)
+    except Exception:  # noqa: BLE001 - bookkeeping only, the send already succeeded
+        _LOGGER.debug("Sent command bookkeeping failed", exc_info=True)
 
 
 def _command_timestamp() -> str:
@@ -346,6 +356,15 @@ class HonApi:
     def auth(self) -> Any:
         """The connection's auth object."""
         return self._connection.auth
+
+    @property
+    def refresh_generation(self) -> int:
+        """The connection's token generation, for a rejection to name later."""
+        return self._connection.refresh_generation
+
+    async def refresh_after_rejection(self, gen_at_send: int) -> None:
+        """Refresh the tokens of generation `gen_at_send` after a server refused them."""
+        await self._connection.refresh_after_rejection(gen_at_send)
 
     def _person_account_id(self) -> str | None:
         """The account id OUR id_token claims, for `account_match`. Never emitted.
@@ -633,6 +652,27 @@ class HonApi:
         payload = data.get("payload", {}) if isinstance(data, dict) else {}
         return payload if isinstance(payload, dict) else {}
 
+    async def load_troubleshooting(self, params: dict[str, str]) -> dict[str, Any]:
+        """The cloud's help text for one appliance error, as the hOn app asks for it.
+
+        `configMicroservice.getTroubleShooting` (apk2 decomp.txt @3366780-3366818):
+        GET `troubleshooting` on the config microservice's versioned endpoint
+        (`microServices.endpoint()`, @502736-502771, i.e. `<API_URL>/config/v1`), with
+        the default `Content-Type` header only and `useAuth` true (@3366813): the
+        signed-in session, no api-key (the http service adds the configuration
+        api-key only when `useAuth` is false, @565303-565328). `params` are the eight
+        query parameters `appliance_errors.troubleshooting_params` builds.
+
+        Returns the response `payload` (the app reads `title` and `steps` from it,
+        @3184331-3184397), or {} when there is none. Errors propagate: the caller
+        decides that a failure means no text.
+        """
+        url = f"{API_URL}/{CONFIG_MICROSERVICE}/v1/troubleshooting"
+        async with self._connection.get(url, params=params) as response:
+            data = await response.json(content_type=None)
+        payload = data.get("payload") if isinstance(data, dict) else None
+        return payload if isinstance(payload, dict) else {}
+
     async def load_aws_token(self) -> str:
         url = f"{API_URL}/auth/v1/introspection"
         async with self._connection.get(url) as response:
@@ -708,6 +748,7 @@ class HonApi:
                 payload = json_data.get("payload") if isinstance(json_data, dict) else None
                 if isinstance(payload, dict) and payload.get("resultCode") == "0":
                     _note_command(appliance, data, "accepted")
+                    _note_sent(appliance, data)
                     return True
                 # The request payload (data) carries macAddress, transactionId (= MAC)
                 # and device.mobileId; the response may echo them too. Log only the

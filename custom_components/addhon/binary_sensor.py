@@ -233,8 +233,19 @@ _WASH_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
     ),
     _KEEP_FRESH,
 )
+# Dryer water tank full. The app's dryer dashboard (`HDryDashboardView`, apk2
+# decomp.txt @2744555) raises its WATER_TANK_FULL popup when the shadow's
+# `message.parNewVal === '4'` (@2748665-2748700). Dryer-only: on washers `message`
+# takes other values (4, 18) with another meaning, so it is never mapped there. Created
+# only on a dryer whose shadow carries `message` (the per-attribute gate below).
+_WATER_TANK_FULL = HonBinarySensorEntityDescription(
+    key="water_tank_full",
+    attr_key="message",
+    on_value="4",
+    device_class=BinarySensorDeviceClass.PROBLEM,
+)
 _DRY_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
-    _DOOR_OPEN, _DOOR_LOCK, _CHILD_LOCK,
+    _DOOR_OPEN, _DOOR_LOCK, _CHILD_LOCK, _WATER_TANK_FULL,
 )
 
 
@@ -338,6 +349,15 @@ _OVEN_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
         # progress), matching the app's `=='1'` test. HEAT fits the semantics.
         device_class=BinarySensorDeviceClass.HEAT,
     ),
+    # Whether probe 1 is connected. The app's probe connection state reads
+    # connectionStatusEmployedProbe1 from the shadow, "1" connected and "0" not
+    # (useApplianceProbeConnectionState, APP @2394134-2394310; `=== '1'` @1428002).
+    HonBinarySensorEntityDescription(
+        key="probe_connected_1",
+        icon="mdi:thermometer-probe",
+        attr_key="connectionStatusEmployedProbe1",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+    ),
 )
 
 # Dishwasher (DW): door + program-option flags (live-confirmed on real DW, gated).
@@ -347,6 +367,17 @@ _DISHWASHER_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
     _g_running("half_load", "halfLoad"),
     _g_running("auto_open_door", "openDoor"),
     _g_running("eco_express", "ecoExpress"),
+    # Whether dishes can still be added to the running cycle. A shadow key in the
+    # app (@1550555), read as !!Number(lastShadow.parameters.addDishStatus)
+    # (@2717914-2717946) and passed to the cycle card (@2729454), which then shows
+    # DW.ADD_DISH rather than DW.CANT_ADD_DISH (@2608167-2608195). The values seen
+    # in the app's shadow history are "0" and "1" (@1545095, @1546429), so the
+    # platform's `on_value` "1" gives the same answer.
+    HonBinarySensorEntityDescription(
+        key="add_dish",
+        icon="mdi:silverware-fork-knife",
+        attr_key="addDishStatus",
+    ),
 )
 
 # Wine cellar (WC).

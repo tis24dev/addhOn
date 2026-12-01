@@ -15,7 +15,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .ac_command import async_send_settings, settings_param
+from .ac_command import async_send_settings, settings_param, with_flag_companions
+from .ac_eco import (
+    any_program_declares_eco,
+    current_program,
+    eco_overrides,
+    eco_shown,
+    program_category,
+)
 from .client.engine.appliance import shadow_unsynced
 from .base_entity import HonAccountEntity, HonBaseEntity, coordinator_data_map
 from .air_purifier import (
@@ -128,7 +135,9 @@ class HonSettingsSwitchDescription:
 _AC_SWITCHES: tuple[HonSettingsSwitchDescription, ...] = (
     HonSettingsSwitchDescription(key="sleep", param="silentSleepStatus", icon="mdi:power-sleep"),
     HonSettingsSwitchDescription(key="mute", param="muteStatus", icon="mdi:volume-off"),
-    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:leaf"),
+    # echoStatus is the key beep (#152): named so since 2026-12-01; the key stays for
+    # the unique_id. The ECO mode of the app is HonAcEcoModeSwitch.
+    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:volume-high"),
     HonSettingsSwitchDescription(key="rapid", param="rapidMode", icon="mdi:fan-plus"),
     HonSettingsSwitchDescription(key="health", param="healthMode", icon="mdi:heart-pulse"),
     HonSettingsSwitchDescription(key="self_clean", param="selfCleaningStatus", icon="mdi:spray-bottle"),
@@ -607,6 +616,9 @@ def _appliance_switches(
                 continue
             found.append(HonSettingsSwitch(coordinator, appliance_id, desc, client))
             created.append(desc.key)
+        if app_type == APPLIANCE_AC and HonAcEcoModeSwitch.supports(appliance):
+            found.append(HonAcEcoModeSwitch(coordinator, appliance_id, client))
+            created.append(HonAcEcoModeSwitch.KEY)
         _LOGGER.debug(
             "Switch debug: settings switches '%s' id=%s type=%s -> %d %s",
             redact_id(data.get("name"), appliance_id), redact_id(appliance_id),
@@ -1390,9 +1402,13 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
                 param, value, redact_id(self._appliance_id), sparse_command,
             )
             if sparse_command is None:
-                # AC and wine cooler: unchanged. The whole `settings` group goes out,
-                # windDirection* sanitized on the way.
-                await async_send_settings(self.hass, client, appliance, {param: value})
+                # AC and wine cooler: the whole `settings` group goes out,
+                # windDirection* sanitized on the way. On an AC the flags the app
+                # switches together go with it (ac_command.AC_FLAG_COMPANIONS).
+                patch = {param: value}
+                if self._appliance_data.get("type") == APPLIANCE_AC:
+                    patch = with_flag_companions(appliance, param, value)
+                await async_send_settings(self.hass, client, appliance, patch)
             else:
                 # Cooker hood: this parameter alone (plus whatever the live schema
                 # marks mandatory, which on that command is nothing). `action` is
@@ -1413,6 +1429,85 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
             raise
         except Exception as err:
             _LOGGER.error("Settings switch: set error %s=%s: %s", param, value, err, exc_info=True)
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_error",
+                translation_placeholders={"error": str(err)},
+            ) from err
+
+
+class HonAcEcoModeSwitch(HonBaseEntity, SwitchEntity):
+    """The air conditioner's Eco mode, as the hOn app drives it (see `ac_eco.py`).
+
+    Not the `eco` switch above, which writes `echoStatus` (issue #152). This one starts
+    the programme the unit runs again (`iot_<mode>` from the shadow `machMode`, the
+    climate entity's own path), with `ancillaryParameters.ecoMode` and, on, the values
+    the app writes with it. Created when one programme lists `ecoMode`; available while
+    the unit is on and its current programme lists it, so a toggle never powers the
+    unit on.
+    """
+
+    KEY = "eco_mode"
+    _attr_translation_key = "eco_mode"
+    _MODE_KEYS = ("machMode", "tempSel", "windSpeed", "windDirectionHorizontal",
+                  "windDirectionVertical")
+
+    def __init__(self, coordinator, appliance_id: str, client=None) -> None:
+        super().__init__(coordinator, appliance_id, client)
+        self._attr_unique_id = f"{appliance_id}_{self.KEY}"
+        self._attr_icon = "mdi:leaf"
+
+    @staticmethod
+    def supports(appliance) -> bool:
+        return any_program_declares_eco(appliance)
+
+    def _program(self) -> str | None:
+        if str(self._get_attr("onOffStatus")) != "1":
+            return None
+        return current_program(self._appliance, self._get_attr("machMode"))
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._program() is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        shadow = {key: self._get_attr(key) for key in self._MODE_KEYS}
+        return eco_shown(self._appliance, shadow)
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self._send(True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self._send(False)
+
+    async def _send(self, on: bool) -> None:
+        appliance = self._appliance
+        client = self._hon_client
+        if not appliance or not client:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="appliance_or_client_unavailable",
+            )
+        program = self._program()
+        if program is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="program_not_supported",
+                translation_placeholders={"program": self.KEY},
+            )
+        overrides = eco_overrides(program_category(appliance, program), on)
+        try:
+            _LOGGER.debug(
+                "Switch debug: eco mode %s -> startProgram %s %s id=%s",
+                on, program, overrides, redact_id(self._appliance_id),
+            )
+            await async_send_program(self.hass, client, appliance, program, overrides)
+            await self._async_request_command_refresh()
+        except HomeAssistantError:
+            raise
+        except Exception as err:
+            _LOGGER.error("Eco mode switch: send error: %s", err, exc_info=True)
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="command_error",

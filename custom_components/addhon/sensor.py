@@ -83,6 +83,7 @@ from .const import (
     DOMAIN,
     DW_LEVEL_MAP,
     MACHINE_MODE_MAP,
+    PROGRAM_PENDING_STORE,
     RVC_POWER_MAP,
     RVC_STATE_MAP,
     STAIN_TYPE_MAP,
@@ -120,6 +121,13 @@ from .air_purifier import (
     filter_remaining,
     normalize_error,
 )
+from .appliance_errors import (
+    error_codes,
+    error_state,
+    is_no_error,
+    troubleshooting_params,
+    troubleshooting_text,
+)
 from .debug_utils import redact_id
 from .hpwh import (
     HPWH_DATE,
@@ -146,7 +154,11 @@ from .hon_commands import (
     param_values,
 )
 from .program_labels import for_coordinator, lc_label_target
-from .program_options import cycle_option_raw
+from .program_options import (
+    catalog_declares_ancillary,
+    cycle_option_raw,
+    programme_ancillary_raw,
+)
 from .ref_programs import model_zones as _model_zones, my_zone_code_for_value, my_zone_codes
 
 _LOGGER = logging.getLogger(__name__)
@@ -212,6 +224,12 @@ class HonSensorEntityDescription(SensorEntityDescription):
     # (`program_options.cycle_option_raw`, issue #138): for a value the shadow does not
     # report during a cycle. Defaults off: no existing entity changes behaviour.
     cycle_option: bool = False
+    # When True `attr_key` is an ancillary key of the programme catalogue, not a shadow
+    # key: a `gated` entity then exists where at least one programme declares it (the
+    # catalogue replaces the shadow as the gate's source), and reads it
+    # off the programme under way, else the one selected (`programme_ancillary_raw`).
+    # Defaults off: no existing entity changes behaviour.
+    catalog_ancillary: bool = False
 
 
 # State + remaining time: identical for washer/washer-dryer/tumble dryer.
@@ -462,11 +480,15 @@ _PHASE_DRY = HonSensorEntityDescription(
     options=sorted(set(TUMBLE_DRYER_PHASE_MAP.values())),
     value_fn=_phase_dry,
 )
+# The washer, washer-dryer and dryer fault register, shown as the app shows it: the
+# raw value is a hex bitmask and the app keeps the code of its lowest set bit
+# (`errorBitmask`, apk2 decomp.txt @1551402-1551498; see appliance_errors). Every
+# code goes in the `codes` attribute (HonErrorsSensor).
 _ERRORS = HonSensorEntityDescription(
     key="errors",
     icon="mdi:alert-circle-outline",
     attr_key=WM_ATTR_ERRORS,
-    value_fn=_as_text,
+    value_fn=error_state,
 )
 _DELAY = HonSensorEntityDescription(
     key="delay_time",
@@ -539,6 +561,29 @@ _WASH_DOSE: tuple[HonSensorEntityDescription, ...] = (
     ),
     _g_grams("detergent_weight", "haier_DetergentWeight"),
     _g_grams("softener_weight", "haier_SoftenerWeight"),
+    # The detergent dose the programme suggests, in quarters, read off the programme
+    # catalogue (`catalog_ancillary`). The app reads both from the programme's
+    # ancillaryParameters fixedValue (the options view @4311864-4311878, the detail
+    # screen @4865565-4865580) and shows each as "<value>/4" under
+    # DETERGENT_DOSE_SUGGESTIONS (@4312790-4312894), on every washing screen but the
+    # dryer's (@4311752). Off by default as secondary readings. The app has no
+    # softener dose.
+    HonSensorEntityDescription(
+        key="liquid_detergent_dose",
+        attr_key="liquidDetergentDose",
+        icon="mdi:cup-water",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
+    HonSensorEntityDescription(
+        key="powder_detergent_dose",
+        attr_key="powderDetergentDose",
+        icon="mdi:cup",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
 )
 # Drum-load estimate (kg) the machine derives before/after a cycle. gvigroux-live
 # on WM/WD; gated (not every model auto-weighs). `weight` is the cross-model
@@ -1043,6 +1088,18 @@ _OVEN: tuple[HonSensorEntityDescription, ...] = (
     ),
     _g_temp("probe_temp_1", "tempEmployedProbe1"),
     _g_temp("probe_temp_2", "tempEmployedProbe2"),
+    # The temperature the probe cook is driven to. The app lists it among the oven
+    # shadow keys (OV_PARAMS_ENUM, APP @1549034) and divides the probe reading by it
+    # for the cook progress (tempEmployedProbe1 * 100 / tempSelEmployedProbe1,
+    # @2271186-2271250). A setpoint, not a measurement: no state_class.
+    HonSensorEntityDescription(
+        key="probe_target_temp_1",
+        attr_key="tempSelEmployedProbe1",
+        icon="mdi:thermometer-probe",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        gated=True,
+    ),
     _g_text("errors", "errors", icon="mdi:alert-circle-outline"),
 )
 
@@ -1071,6 +1128,44 @@ _DISHWASHER: tuple[HonSensorEntityDescription, ...] = (
         gated=True,
     ),
     _g_text("errors", "errors", icon="mdi:alert-circle-outline"),
+    # Programme ratings, read off the programme catalogue (`catalog_ancillary`), off
+    # by default as secondary readings.
+    # ecoIndex: the eco level, 1 to 5 in half steps. The app reads its fixedValue
+    # (getEcoIndexLevel, APP @1379367-1379404), maps the scheduled programme's to the
+    # expected energy (getExpectedEnergyConsumptionDW, @4897909-4897925) and draws
+    # five icons under DW.DETAIL_SCHEDULE.ECO_LEVEL (@4899313-4899334).
+    HonSensorEntityDescription(
+        key="eco_index",
+        attr_key="ecoIndex",
+        icon="mdi:leaf",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
+    # waterEfficiency: a 1 to 5 rating. The app reads the programme's fixedValue
+    # (@1397294-1397304, Number() @1398772-1398787) and labels it
+    # WASH.COMMONS.EFFICIENCY.MIN..MAX through ceil(value) - 1 (@2202505-2202508).
+    HonSensorEntityDescription(
+        key="water_efficiency",
+        attr_key="waterEfficiency",
+        icon="mdi:water-check",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
+    # waterSaving: the water saved against washing by hand, in percent. Declared by
+    # the catalogue (fixedValue 78 on our XS6B0S3FSB fixture); the app's statistics
+    # read it off a completed cycle instead, as parseInt(waterSaving) / 100
+    # (getWaterEfficiencyValue, APP @4217159-4217185).
+    HonSensorEntityDescription(
+        key="water_saving",
+        attr_key="waterSaving",
+        icon="mdi:water-percent",
+        native_unit_of_measurement="%",
+        gated=True,
+        catalog_ancillary=True,
+        entity_registry_enabled_default=False,
+    ),
 )
 
 # Wine cellar (WC): ambient + per-zone temperature + per-zone humidity. Zone 1
@@ -1509,7 +1604,9 @@ _LC: tuple[HonSensorEntityDescription, ...] = (
     _lc_row(_REMAINING, "WM", "WMremainingTimeMM", attr_fallbacks=("WMremainingTimeHH",)),
     _lc_row(_PROGRAM_NAME, "WM", "WMprogramName"),
     _lc_row(_PHASE_WASH, "WM", "WMprPhase", value_fn=lc_wash_phase),
-    _lc_row(_ERRORS, "WM", "WMerrors"),
+    # Raw, as before: the app decodes only the `errors` key itself (@1529284-1529300,
+    # @3398700-3398775), never the unit-prefixed ones of a Laundry Centre.
+    _lc_row(_ERRORS, "WM", "WMerrors", value_fn=_as_text),
     _lc_row(_by_key(_WASH_CONSUMPTION, "total_washes"), "WM", "WMtotalWashCycle"),
     _lc_row(_by_key(_WASH_CONSUMPTION, "total_water"), "WM", "WMtotalWaterUsed"),
     _lc_row(_by_key(_WASH_CONSUMPTION, "current_water"), "WM", "WMcurrentWaterUsed"),
@@ -1522,7 +1619,7 @@ _LC: tuple[HonSensorEntityDescription, ...] = (
     _lc_row(_REMAINING, "TD", "TDremainingTimeMM", attr_fallbacks=("TDremainingTimeHH",)),
     _lc_row(_PROGRAM_NAME, "TD", "TDprogramName"),
     _lc_row(_PHASE_DRY, "TD", "TDprPhase", value_fn=lc_dry_phase),
-    _lc_row(_ERRORS, "TD", "TDerrors"),
+    _lc_row(_ERRORS, "TD", "TDerrors", value_fn=_as_text),
     # Neutral name on purpose: whether this is the time left or the set duration is not
     # known (117 on the dump, during the anti-crease); the app never reads it.
     HonSensorEntityDescription(
@@ -1613,7 +1710,12 @@ async def async_setup_entry(
             # Capability-gating (Tier 2 only): skip the sensors whose attribute
             # is not exposed by the device. The historic types (gated=False) stay
             # always created, as before.
-            if (
+            if description.catalog_ancillary:
+                # Gated on the catalogue instead of the shadow: the app reads these
+                # off a programme's `ancillaryParameters`.
+                if not catalog_declares_ancillary(data.get("appliance"), description.attr_key):
+                    continue
+            elif (
                 description.gated
                 and description.attr_key not in attributes
                 and not any(k in attributes for k in description.attr_fallbacks)
@@ -1646,10 +1748,17 @@ async def async_setup_entry(
                 # The table depends on the model's platform, which a value_fn cannot
                 # see (#112).
                 entity_class = HonWashPhaseSensor
+            elif description is _ERRORS:
+                # Every code of the register, which a value_fn cannot publish.
+                entity_class = HonErrorsSensor
             elif description is _DELAY and app_type in (APPLIANCE_WM, APPLIANCE_WD):
                 # A model that counts the delay to the end of the cycle needs the
                 # programme's duration and the start history (#131).
                 entity_class = HonWashDelaySensor
+            elif description.catalog_ancillary:
+                # The programme's value needs the appliance's catalogue and the
+                # selection store, which a value_fn cannot see.
+                entity_class = HonProgrammeAncillarySensor
             elif app_type == APPLIANCE_AP:
                 entity_class = HonAirPurifierSensor
             elif app_type == APPLIANCE_AC and description.key == AC_POWER_KEY:
@@ -1817,6 +1926,29 @@ class HonSensor(HonBaseEntity, SensorEntity):
             return None
 
 
+class HonProgrammeAncillarySensor(HonSensor):
+    """A value of the programme catalogue, as the app shows it for a programme.
+
+    Read off the programme under way, else the one selected in Home Assistant
+    (`program_options.programme_ancillary_raw`), never off the shadow.
+    """
+
+    @property
+    def native_value(self):
+        raw = programme_ancillary_raw(
+            self._appliance,
+            self.entity_description.attr_key,
+            self._get_attr("machMode"),
+            self._coordinator_store(PROGRAM_PENDING_STORE).get(self._appliance_id),
+        )
+        if raw is None:
+            return None
+        try:
+            return float(raw)
+        except (ValueError, TypeError):
+            return None
+
+
 class HonProgramNameSensor(HonSensor):
     """Program-name sensor that resolves the hOn i18n key to a readable label (#71).
 
@@ -1902,6 +2034,121 @@ class HonWashPhaseSensor(HonSensor):
     @property
     def native_value(self):
         return wash_phase(self._get_attr(self.entity_description.attr_key), self._hqd)
+
+
+# Coordinator store holding the troubleshooting texts, keyed by
+# (appliance id, error code, language). Shared by the entities of one entry.
+_TROUBLESHOOTING_STORE = "troubleshooting_texts"
+
+
+class HonErrorsSensor(HonSensor):
+    """The washer / washer-dryer / dryer fault register, decoded as the app decodes it.
+
+    The state is the code the app shows (`error_state`); the `codes` attribute holds
+    every code the register carries, lowest bit first, and is empty with no fault.
+
+    For a fault, the `title` and `steps` attributes carry the cloud's text for that
+    code, as the app shows it (`config/v1/troubleshooting`, see
+    appliance_errors.troubleshooting_params). It is asked for only when the code
+    CHANGES to a fault, or Home Assistant's language changes, in a background task,
+    and kept per (appliance, code, language): the minute poll never waits for it and
+    never repeats it. A failed request is asked once more on the next poll; an empty
+    answer means no text. Both are logged at DEBUG.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        # The (appliance, code, language) last asked for, None with no fault.
+        self._seen_key: tuple[str, str, str] | None = None
+        self._fetching: set[tuple[str, str, str]] = set()
+
+    @property
+    def _raw_errors(self):
+        return self._get_attr(self.entity_description.attr_key)
+
+    @property
+    def _fault_code(self) -> str | None:
+        raw = self._raw_errors
+        if is_no_error(raw):
+            return None
+        return error_state(raw)
+
+    @property
+    def _language(self) -> str:
+        # The language Home Assistant is set to, as for the program labels.
+        config = getattr(self.hass, "config", None)
+        return str(getattr(config, "language", None) or "en").split("-")[0]
+
+    def _text_key(self, code: str) -> tuple[str, str, str]:
+        return (self._appliance_id, code, self._language)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        attributes: dict[str, object] = {"codes": error_codes(self._raw_errors)}
+        code = self._fault_code
+        if code is not None:
+            text = self._coordinator_store(_TROUBLESHOOTING_STORE).get(self._text_key(code))
+            if isinstance(text, dict):
+                attributes.update(text)
+        return attributes
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._request_text_on_change()
+
+    def _handle_coordinator_update(self) -> None:
+        self._request_text_on_change()
+        super()._handle_coordinator_update()
+
+    def _request_text_on_change(self) -> None:
+        code = self._fault_code
+        # The language is part of the key: a fault still active when Home Assistant
+        # changes language is asked for again, in the new one.
+        key = None if code is None or self.hass is None else self._text_key(code)
+        if key == self._seen_key:
+            return
+        self._seen_key = key
+        if key is None:
+            return
+        if key in self._coordinator_store(_TROUBLESHOOTING_STORE) or key in self._fetching:
+            return
+        self._fetching.add(key)
+        self.hass.async_create_background_task(
+            self._async_fetch_text(key), name=f"addhon troubleshooting {code}"
+        )
+
+    async def _async_fetch_text(self, key: tuple[str, str, str]) -> None:
+        _appliance_id, code, language = key
+        try:
+            fetch = getattr(self._hon_client, "troubleshooting_sync", None)
+            if not callable(fetch):
+                return
+            params = troubleshooting_params(
+                self._appliance, code, language, self._attributes
+            )
+            payload = await self.hass.async_add_executor_job(fetch, params)
+        except Exception as error:  # noqa: BLE001 - no text is the only consequence
+            _LOGGER.debug(
+                "Troubleshooting text for error %s on %s not available: %s",
+                code,
+                redact_id(self._appliance_id),
+                type(error).__name__,
+            )
+            if self._seen_key == key:
+                self._seen_key = None  # the next poll asks once more
+            return
+        finally:
+            self._fetching.discard(key)
+        text = troubleshooting_text(payload)
+        if text is None:
+            _LOGGER.debug(
+                "Troubleshooting text for error %s on %s: empty answer",
+                code,
+                redact_id(self._appliance_id),
+            )
+            return
+        self._coordinator_store(_TROUBLESHOOTING_STORE)[key] = text
+        self.async_write_ha_state()
 
 
 class HonWashDelaySensor(HonSensor):
