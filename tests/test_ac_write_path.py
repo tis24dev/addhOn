@@ -1072,10 +1072,10 @@ class SettingsSwitchChannelTest(unittest.IsolatedAsyncioTestCase):
 
     `HonSettingsSwitch` grew a second write channel for the cooker hood (#83),
     whose `settings` group also carries clock fields the device never mirrors back
-    -- a full-group send reset the hood's clock on every toggle. The air
-    conditioner and the wine cooler must be untouched by that change: their toggles
-    have always transmitted every parameter of the group, and the air conditioner
-    NEEDS to, because `ac_command.sanitize_wind_direction` repairs sibling
+    -- a full-group send reset the hood's clock on every toggle. The wine cooler's
+    light moved to it too, as the app sends it. The air conditioner must be
+    untouched by that change: its toggles have always transmitted every parameter
+    of the group, and it NEEDS to, because `ac_command.sanitize_wind_direction` repairs sibling
     parameters on the way out and a sparse payload would drop the repair on the
     floor -- the cloud then rejects the whole command (the reason that sanitizer
     exists at all).
@@ -1174,40 +1174,21 @@ class SettingsSwitchChannelTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("windDirectionVertical", command.sent)
         self.assertNotEqual("0", command.sent["windDirectionVertical"])
 
-    async def test_a_wine_cooler_light_still_sends_the_whole_settings_group(
-        self,
-    ) -> None:
-        # Ground-truthed on the HWS77GDAU1 of discussion #62, the appliance whose
-        # own regression is the reason the hood's channel was changed rather than
-        # everyone's.
-        switches, command = await self._switches(
-            "WC",
-            "wc-1",
-            {
-                "lightStatus": Param("0"),
-                "tempSel": Param("12"),
-                "tempSelZ2": Param("16"),
-            },
-        )
-        light = next(s for s in switches if s._attr_unique_id == "wc-1_light")
-        await light.async_turn_on()
-        self.assertEqual(
-            {"lightStatus": "1", "tempSel": "12", "tempSelZ2": "16"}, command.sent
-        )
-
-    def test_only_the_hood_asks_for_the_sparse_channel(self) -> None:
+    def test_only_the_air_conditioner_keeps_the_full_group_channel(self) -> None:
         # The table-level statement of the same fact, so a new appliance family
         # added to `_SETTINGS_SWITCHES` has to declare its channel here rather than
-        # inherit one by accident.
+        # inherit one by accident. The wine cooler left the full group for the
+        # sparse channel: its light carries `lightStatus` alone, as the app's body
+        # does (test_wine_cellar.WineCellarLightTest pins the wire body).
         tables = switch._SETTINGS_SWITCHES
         self.assertEqual({"AC", "WC", "HO"}, set(tables))
-        for app_type in ("AC", "WC"):
-            self.assertTrue(tables[app_type], app_type)  # not vacuous
+        self.assertTrue(tables["AC"])  # not vacuous
+        for desc in tables["AC"]:
+            self.assertIsNone(desc.sparse_command, f"AC.{desc.key}")
+        for app_type in ("WC", "HO"):
+            self.assertTrue(tables[app_type], app_type)
             for desc in tables[app_type]:
-                self.assertIsNone(desc.sparse_command, f"{app_type}.{desc.key}")
-        self.assertTrue(tables["HO"])
-        for desc in tables["HO"]:
-            self.assertEqual("settings", desc.sparse_command, desc.key)
+                self.assertEqual("settings", desc.sparse_command, f"{app_type}.{desc.key}")
 
 
 class WithSelfCleanOffTest(unittest.TestCase):

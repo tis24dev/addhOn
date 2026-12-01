@@ -104,20 +104,20 @@ class HonSettingsSwitchDescription:
     `sparse_command` picks the WRITE CHANNEL, and it is the whole reason this class
     is still shared by three appliance families:
 
-    * None (air conditioner, wine cooler) -- the legacy sender, which applies the
-      value to the whole `settings` command and transmits EVERY parameter of its
-      `parameters` group. That is what those two have always done and what their
-      devices are known to accept; the AC in particular NEEDS the full group,
-      because `ac_command.sanitize_wind_direction` fixes sibling parameters on the
-      way out and a sparse payload would leave them unfixed on the device.
-    * a command name (cooker hood) -- one SPARSE patch through the transactional
-      dispatcher, carrying this parameter alone plus whatever the live schema marks
-      mandatory. The hood's `settings` group also holds `clockHH`/`clockMM`/
-      `clockSS`, which the device does NOT mirror into its shadow: nothing can ever
-      refresh them, they sit at the 0 the schema loaded, and a full-group send
-      therefore resets the hood's clock on every light or timer toggle. It also
-      restates `filterCleaningAlarmStatus="1"`. Same family of bug as the wine
-      cooler's #62, found before a user had to report it.
+    * None (air conditioner) -- the legacy sender, which applies the value to the
+      whole `settings` command and transmits EVERY parameter of its `parameters`
+      group. That is what it has always done and what the device is known to
+      accept; the AC NEEDS the full group, because
+      `ac_command.sanitize_wind_direction` fixes sibling parameters on the way out
+      and a sparse payload would leave them unfixed on the device.
+    * a command name (cooker hood, wine cooler) -- one SPARSE patch through the
+      transactional dispatcher, carrying this parameter alone plus whatever the live
+      schema marks mandatory. The hood's `settings` group also holds `clockHH`/
+      `clockMM`/`clockSS`, which the device does NOT mirror into its shadow: nothing
+      can ever refresh them, they sit at the 0 the schema loaded, and a full-group
+      send therefore resets the hood's clock on every light or timer toggle. It also
+      restates `filterCleaningAlarmStatus="1"`. The wine cooler's light was the same
+      bug (#62): the whole group put both zone setpoints back on the wire with it.
 
     The channel is a FIELD and not a subclass because the read half, the gating, the
     unique_id and the state mapping are identical for all three; only the sender
@@ -157,8 +157,21 @@ _AC_SWITCHES: tuple[HonSettingsSwitchDescription, ...] = (
 # Wine cooler (WC) switches: interior light. Ground-truthed on a real HWS77GDAU1 (discussion
 # #62): the settings command carries lightStatus as range[0,1] (writable). Capability-gated
 # like the AC switches, so a WC without a writable lightStatus creates no entity.
+#
+# SPARSE, as the hOn app sends it: its wine-cellar light body carries `lightStatus` and
+# nothing else in `parameters`, with the `setParameters` ancillaries (apk2
+# decomp.txt:2979215-2979290, `getLightCommandPayload` @2086990). The whole group used to
+# go out with it, so every toggle also restated both zone setpoints from the shadow,
+# which on the HWS77 can hold a value the cellar refused (#62). The app's body inherits
+# `commandName: startProgram` from its generic builder; that is not followed: the light
+# stays on `settings`, the command hon-revived proved live with `lightStatus` alone.
 _WC_SWITCHES: tuple[HonSettingsSwitchDescription, ...] = (
-    HonSettingsSwitchDescription(key="light", param="lightStatus", icon="mdi:lightbulb"),
+    HonSettingsSwitchDescription(
+        key="light",
+        param="lightStatus",
+        icon="mdi:lightbulb",
+        sparse_command="settings",
+    ),
 )
 
 
@@ -175,7 +188,7 @@ _WC_SWITCHES: tuple[HonSettingsSwitchDescription, ...] = (
 #
 # Both are SPARSE (see `sparse_command` above): the hood's `settings` group carries
 # three clock fields the device never mirrors back, so the full-group send the AC
-# and the wine cooler use would zero the hood's clock on every toggle.
+# uses would zero the hood's clock on every toggle.
 #
 # The hood's THIRD switch, power, is deliberately not in this table: it writes
 # `onOffStatus`, which the `settings` command does not declare, and it needs one
@@ -1338,8 +1351,8 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
     engine never syncs from the shadow (the AC `echoStatus`, issue #152), which is read
     from the `settings` command instead (see `_readback`). They differ only in the write
     CHANNEL, which `HonSettingsSwitchDescription.sparse_command` selects and
-    `_set_param` branches on once -- see that class for why the hood cannot use the
-    full-group sender the other two need.
+    `_set_param` branches on once -- see that class for why the hood and the wine
+    cooler cannot use the full-group sender the air conditioner needs.
     """
 
     def __init__(self, coordinator, appliance_id: str, description: HonSettingsSwitchDescription, client=None) -> None:
@@ -1402,7 +1415,7 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
                 param, value, redact_id(self._appliance_id), sparse_command,
             )
             if sparse_command is None:
-                # AC and wine cooler: the whole `settings` group goes out,
+                # Air conditioner: the whole `settings` group goes out,
                 # windDirection* sanitized on the way. On an AC the flags the app
                 # switches together go with it (ac_command.AC_FLAG_COMPANIONS).
                 patch = {param: value}
@@ -1410,8 +1423,8 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
                     patch = with_flag_companions(appliance, param, value)
                 await async_send_settings(self.hass, client, appliance, patch)
             else:
-                # Cooker hood: this parameter alone (plus whatever the live schema
-                # marks mandatory, which on that command is nothing). `action` is
+                # Cooker hood and wine cooler: this parameter alone (plus whatever
+                # the live schema marks mandatory, which on both is nothing). `action` is
                 # what the command diagnostics record the intent under; the
                 # appliance type travels beside it, so the key needs no prefix.
                 await async_dispatch_patch(

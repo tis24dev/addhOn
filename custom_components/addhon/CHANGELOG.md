@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The wine cellar light sends only the light**: switching the light on or off also
+  sent both zone target temperatures, read back from the cellar, which can hold a value
+  the cellar had refused (discussion #62). The light now sends `lightStatus` alone, as
+  the hOn app does.
 - **The air conditioner follows the HVAC mode given with a temperature**: an
   automation calling `climate.set_temperature` with an `hvac_mode` had the mode
   dropped, so a unit that was off stayed off and a unit in another mode stayed in it.

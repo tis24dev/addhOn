@@ -2065,9 +2065,9 @@ def test_mixed_platform_legacy_classes_keep_the_legacy_sender() -> None:
         for forbidden in _FORBIDDEN_DISPATCH_SYMBOLS:
             assert forbidden not in source, f"{entity_class.__name__}: {forbidden}"
 
-    # Classes serving BOTH families at once: the air conditioner and the wine
-    # cooler (and the fridge/oven setpoints) need the whole `settings` group on the
-    # wire, the cooker hood must never send it, and one description field picks the
+    # Classes serving BOTH families at once: the air conditioner (and the fridge/oven
+    # setpoints) need the whole `settings` group on the wire, the cooker hood and the
+    # wine cooler's light must never send it, and one description field picks the
     # channel. Both senders therefore have to survive in the source, and losing
     # EITHER is a regression -- dropping the legacy one would silently make every
     # AC toggle sparse, dropping the dispatcher one would put the hood's clock back
