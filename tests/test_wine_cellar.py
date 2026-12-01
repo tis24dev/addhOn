@@ -36,6 +36,7 @@ from custom_components.addhon.program_labels import (  # noqa: E402
     ProgramLabels,
 )
 from custom_components.addhon.wine_cellar import (  # noqa: E402
+    WINE_LAST_PROGRAM_STORE,
     WINE_ZONES,
     WineProgram,
     current_program,
@@ -516,6 +517,72 @@ class ZoneProgramSelectTest(unittest.IsolatedAsyncioTestCase):
         await zone1.async_select_option("Whisky")
         body = cellar.connection.post_calls[-1]
         self.assertEqual("PROGRAMS.WC.IOT_WHISKY", body["programName"])
+
+
+
+class LastSentProgramTest(unittest.IsolatedAsyncioTestCase):
+    """The select shows the last programme sent from HA while the shadow keeps its code.
+
+    As the app's `lastPrograms` (apk2 decomp.txt:2085310). `cellar.shadow` stands for
+    the coordinator's view after each refresh; the test sets it the way the cloud
+    would report the zone.
+    """
+
+    async def _whisky_on_zone2(self):
+        cellar = await _cellar({"prCode": "2", "prCodeZ2": "3"})
+        zone2 = await cellar.entity(select, "wine_program_zone2")
+        await zone2.async_select_option("iot_whisky")
+        return cellar, zone2
+
+    async def test_a_preset_sent_from_ha_reads_as_that_preset(self) -> None:
+        cellar, zone2 = await self._whisky_on_zone2()
+        # The shadow has not caught up yet: the code's standard programme, and the
+        # record waits.
+        self.assertEqual("sparkling", zone2.current_option)
+        cellar.shadow["prCodeZ2"] = "1"
+        self.assertEqual("iot_whisky", zone2.current_option)
+        self.assertEqual("iot_whisky", zone2.current_option)  # stable on re-read
+
+    async def test_a_change_from_the_panel_goes_back_to_the_standard(self) -> None:
+        cellar, zone2 = await self._whisky_on_zone2()
+        cellar.shadow["prCodeZ2"] = "1"
+        self.assertEqual("iot_whisky", zone2.current_option)
+        cellar.shadow["prCodeZ2"] = "2"
+        self.assertEqual("white", zone2.current_option)
+        # Back to code 1 from the panel: the record is gone, so RED, not WHISKY.
+        cellar.shadow["prCodeZ2"] = "1"
+        self.assertEqual("red", zone2.current_option)
+
+    async def test_the_record_is_per_zone(self) -> None:
+        cellar, zone2 = await self._whisky_on_zone2()
+        cellar.shadow["prCode"] = "1"
+        cellar.shadow["prCodeZ2"] = "1"
+        zone1 = await cellar.entity(select, "wine_program")
+        self.assertEqual("red", zone1.current_option)
+        self.assertEqual("iot_whisky", zone2.current_option)
+
+    async def test_a_temperature_set_from_ha_is_recorded_too(self) -> None:
+        cellar, zone2 = await self._whisky_on_zone2()
+        cellar.shadow["prCodeZ2"] = "1"
+        number_zone2 = await cellar.entity(number, "target_temp_zone2")
+        await number_zone2.async_set_native_value(15.0)
+        self.assertEqual("PROGRAMS.WC.RED", cellar.connection.post_calls[-1]["programName"])
+        self.assertEqual("red", zone2.current_option)
+
+    async def test_a_refused_send_is_not_recorded(self) -> None:
+        cellar = await _cellar({"prCodeZ2": "1"})
+        zone2 = await cellar.entity(select, "wine_program_zone2")
+        cellar.connection.refuse = True
+        with self.assertRaises(HomeAssistantError):
+            await zone2.async_select_option("iot_whisky")
+        self.assertEqual("red", zone2.current_option)
+
+    async def test_a_restart_starts_from_the_shadow_alone(self) -> None:
+        cellar, zone2 = await self._whisky_on_zone2()
+        cellar.shadow["prCodeZ2"] = "1"
+        self.assertEqual("iot_whisky", zone2.current_option)
+        setattr(cellar.coordinator, WINE_LAST_PROGRAM_STORE, {})  # memory only
+        self.assertEqual("red", zone2.current_option)
 
 
 if __name__ == "__main__":

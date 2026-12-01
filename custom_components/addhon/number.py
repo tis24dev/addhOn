@@ -103,12 +103,14 @@ from .ref_programs import (
     my_zone_codes,
 )
 from .wine_cellar import (
+    WINE_LAST_PROGRAM_STORE,
     WineProgram,
     WineZone,
     accepted_ranges,
     async_send_zone_program,
     current_program,
     program_for_target,
+    remember_zone_program,
     whole_degrees,
     zone_for_param,
     zone_programs,
@@ -992,6 +994,13 @@ class HonNumber(HonBaseEntity, NumberEntity):
         )
         await async_send_zone_program(
             self.hass, self._hon_client, self._appliance, zone, program, temperature
+        )
+        # The zone's programme select shows the last programme sent from HA.
+        remember_zone_program(
+            self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+            self._appliance_id,
+            zone,
+            program,
         )
 
 

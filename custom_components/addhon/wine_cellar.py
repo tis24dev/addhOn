@@ -201,6 +201,57 @@ def current_program(programs: list[WineProgram], shadow_code) -> WineProgram | N
     )
 
 
+# Volatile store on the coordinator, `{appliance_id: {zone number: entry}}`: the last
+# programme Home Assistant sent to each zone, kept in memory only (a restart starts
+# again from the shadow alone).
+WINE_LAST_PROGRAM_STORE = "wine_last_programs"
+
+
+def remember_zone_program(
+    store: dict, appliance_id: str, zone: WineZone, program: WineProgram
+) -> None:
+    """Record `program` as the last one Home Assistant sent to `zone`.
+
+    `seen` turns True once the shadow reports the programme's code; see `zone_state`.
+    """
+    per_appliance = store.get(appliance_id)
+    if not isinstance(per_appliance, dict):
+        per_appliance = store[appliance_id] = {}
+    per_appliance[zone.number] = {"code": program.code, "seen": False}
+
+
+def zone_state(
+    programs: list[WineProgram],
+    shadow_code,
+    store: dict,
+    appliance_id: str,
+    zone: WineZone,
+) -> WineProgram | None:
+    """The programme a zone shows: the last one sent from HA, else `current_program`.
+
+    The app keeps the last programme it sent per zone (`lastPrograms`, apk2
+    decomp.txt:2085310) and shows it rather than the code's standard programme, so
+    a preset it started reads as that preset. So does this, for as long as the
+    shadow's code stays the one of that programme. Once the shadow has shown that
+    code and then reports another one (the programme was changed from the panel or
+    from the app), the record is dropped and the zone reads as `current_program`
+    again. A record whose code the shadow has not shown yet is kept: the shadow may
+    simply not have caught up with the send.
+    """
+    code = _code_text(shadow_code)
+    per_appliance = store.get(appliance_id)
+    entry = per_appliance.get(zone.number) if isinstance(per_appliance, dict) else None
+    last = None
+    if isinstance(entry, dict):
+        last = next((p for p in programs if p.code == entry.get("code")), None)
+    if last is not None and code is not None and last.pr_code == code:
+        entry["seen"] = True
+        return last
+    if isinstance(entry, dict) and (last is None or entry.get("seen")):
+        per_appliance.pop(zone.number, None)
+    return current_program(programs, shadow_code)
+
+
 def program_for_target(
     programs: list[WineProgram], current: WineProgram | None, temperature: int
 ) -> WineProgram | None:

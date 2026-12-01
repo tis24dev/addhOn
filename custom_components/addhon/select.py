@@ -107,12 +107,14 @@ from .ref_programs import (
     residual_codes,
 )
 from .wine_cellar import (
+    WINE_LAST_PROGRAM_STORE,
     WINE_ZONES,
     WineProgram,
     WineZone,
     async_send_zone_program,
-    current_program,
+    remember_zone_program,
     zone_programs,
+    zone_state,
 )
 
 # Air purifier aroma: the state attribute and the two custom-timing parameters.
@@ -1638,11 +1640,13 @@ class HonWineProgramSelect(HonBaseEntity, SelectEntity):
     default temperature, which is the fixed one on a preset
     (`wine_cellar.async_send_zone_program`).
 
-    The state is the zone's programme code in the shadow (`prCode`, `prCodeZ2`). The
-    shadow carries the code alone and the catalogue shares a code between a standard
-    programme and presets, so a running preset reads as the standard programme with
-    its code, which is what the app shows when it has no record of its own
-    (`wine_cellar.current_program`).
+    The state is the last programme Home Assistant sent to the zone, as long as the
+    shadow's code (`prCode`, `prCodeZ2`) stays that programme's, as the app shows its
+    own `lastPrograms`; otherwise the standard programme of the shadow's code, which
+    is what the app shows when it has no record of its own (`wine_cellar.zone_state`).
+    The shadow carries the code alone and the catalogue shares a code between a
+    standard programme and presets, so a preset started elsewhere reads as the
+    standard programme with its code.
     """
 
     _attr_icon = "mdi:glass-wine"
@@ -1689,8 +1693,12 @@ class HonWineProgramSelect(HonBaseEntity, SelectEntity):
 
     @property
     def current_option(self) -> str | None:
-        program = current_program(
-            list(self._programs.values()), self._get_attr(self._zone.code_param)
+        program = zone_state(
+            list(self._programs.values()),
+            self._get_attr(self._zone.code_param),
+            self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+            self._appliance_id,
+            self._zone,
         )
         if program is None:
             return None
@@ -1720,6 +1728,12 @@ class HonWineProgramSelect(HonBaseEntity, SelectEntity):
                 self._zone,
                 program,
                 program.default,
+            )
+            remember_zone_program(
+                self._coordinator_store(WINE_LAST_PROGRAM_STORE),
+                self._appliance_id,
+                self._zone,
+                program,
             )
         except HomeAssistantError:
             raise
