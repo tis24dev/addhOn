@@ -16,6 +16,10 @@ the notes were generated automatically carry a link to their diff instead of a s
   the reporter). It worked the other way round, as the old "Eco" switch did. The entity
   ID does not change, so an automation that turned "Eco" on to silence the unit must
   now turn "Key beep" off.
+- **The "Key beep" setting survives a Home Assistant restart**: the unit never reports
+  it, so after a restart the switch showed the beep on and the next temperature or switch
+  change turned it back on. The value last set from Home Assistant is now kept and sent
+  again; a unit whose beep was never set from Home Assistant still shows it on.
 - **A settings switch with a value other than 0 or 1 reads as unknown**: the air
   conditioner, wine cellar and cooker hood switches showed such a value as off, which
   the inverted "Key beep" switch would have shown as on.

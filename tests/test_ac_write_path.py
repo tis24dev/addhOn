@@ -27,6 +27,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -1118,6 +1119,71 @@ class AcKeyBeepSwitchTest(unittest.IsolatedAsyncioTestCase):
         # Read as "not 1" it would become on through the inversion (Sourcery, PR #157).
         entity, _ = self._switch({"echoStatus": Param("2")}, {"echoStatus": "2"})
         self.assertIsNone(entity.is_on)
+
+    async def _restarted(self, stored, params=None, attributes=None):
+        """The switch as Home Assistant adds it again, with `stored` as its restore data."""
+        entity, cmd = self._switch(params or {"echoStatus": Param("0")}, attributes)
+
+        class _Stored:
+            def as_dict(self):
+                return stored
+
+        async def _last():
+            return None if stored is None else _Stored()
+
+        with mock.patch.object(entity, "async_get_last_extra_data", _last):
+            await entity.async_added_to_hass()
+        return entity, cmd
+
+    async def test_a_written_value_is_kept_for_the_next_start(self) -> None:
+        entity, _ = self._switch({"echoStatus": Param("0")})
+        self.assertIsNone(entity.extra_restore_state_data)
+        await entity.async_turn_off()
+        self.assertEqual({"written": "1"}, entity.extra_restore_state_data.as_dict())
+
+    async def test_a_failed_send_keeps_nothing(self) -> None:
+        cmd = FailingCommand({"echoStatus": Param("0")})
+        entity = switch.HonSettingsSwitch(
+            FakeCoordinator(_ac({"settings": cmd})), "ac-1", self._DESC, FakeClient()
+        )
+        entity.hass = FakeHass()
+        with self.assertRaises(HomeAssistantError):
+            await entity.async_turn_off()
+        self.assertIsNone(entity.extra_restore_state_data)
+
+    async def test_the_restored_value_goes_back_into_the_command(self) -> None:
+        # Sourcery, PR #157: after a restart the command held the schema default 0, so
+        # the switch read on and the next settings send turned the beep back on.
+        entity, cmd = await self._restarted({"written": "1"}, attributes={"echoStatus": "0"})
+        self.assertEqual("1", cmd.parameters["echoStatus"].value)
+        self.assertIs(False, entity.is_on)
+        self.assertEqual({"written": "1"}, entity.extra_restore_state_data.as_dict())
+
+    async def test_nothing_stored_leaves_the_default(self) -> None:
+        entity, cmd = await self._restarted(None)
+        self.assertEqual("0", cmd.parameters["echoStatus"].value)
+        self.assertIsNone(entity.extra_restore_state_data)
+
+    async def test_a_malformed_stored_value_is_ignored(self) -> None:
+        entity, cmd = await self._restarted({"written": "2"})
+        self.assertEqual("0", cmd.parameters["echoStatus"].value)
+        self.assertIsNone(entity.extra_restore_state_data)
+
+    async def test_a_synced_switch_restores_nothing(self) -> None:
+        desc = switch.HonSettingsSwitchDescription(key="mute", param="muteStatus")
+        cmd = RecordingCommand({"muteStatus": Param("0")})
+        entity = switch.HonSettingsSwitch(
+            FakeCoordinator(_ac({"settings": cmd}, {"muteStatus": "0"})), "ac-1", desc, FakeClient()
+        )
+        entity.hass = FakeHass()
+
+        async def _last():
+            raise AssertionError("a synced switch must not read restore data")
+
+        with mock.patch.object(entity, "async_get_last_extra_data", _last):
+            await entity.async_added_to_hass()
+        await entity.async_turn_on()
+        self.assertIsNone(entity.extra_restore_state_data)
 
     async def test_a_plain_switch_reads_a_value_other_than_0_or_1_as_unknown(self) -> None:
         desc = switch.HonSettingsSwitchDescription(key="mute", param="muteStatus")
