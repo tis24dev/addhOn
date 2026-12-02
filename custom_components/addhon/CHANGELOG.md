@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The air-conditioner "Key beep" switch now reads as its name says**: on means the
+  unit beeps on each command, off means it stays silent (#152, checked on the unit by
+  the reporter). It worked the other way round, as the old "Eco" switch did. The entity
+  ID does not change, so an automation that turned "Eco" on to silence the unit must
+  now turn "Key beep" off.
 - **A wine cellar setpoint keeps the preset the zone shows**: with a preset sent from
   Home Assistant still running on a zone (for example Whisky, which shares its program
   code with Red), a new temperature that the preset accepts now goes out with that
@@ -146,8 +151,8 @@ the notes were generated automatically carry a link to their diff instead of a s
   again.
 - **The air-conditioner switch named "Eco" is now "Key beep"**: it never controlled an
   eco mode: it switches the beep the unit makes on each command (#152). The real ECO mode
-  of the hOn app is the new "ECO mode" switch. The entity ID does not change, so
-  automations keep working, but they may deserve a second look.
+  of the hOn app is the new "ECO mode" switch. The entity ID does not change; its
+  on and off are swapped, see the "Key beep" entry above.
 - **The error sensor carries the app's explanation of the error**: when a washer,
   washer-dryer or dryer reports a new error, addhOn asks the hOn cloud for the same help
   the app shows, and puts its title and steps in the `title` and `steps` attributes of

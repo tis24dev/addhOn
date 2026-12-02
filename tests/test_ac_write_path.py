@@ -1067,6 +1067,54 @@ class AcSwitchWritePathTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("inner_sw", getattr(ctx.exception, "translation_key", None))
 
 
+class AcKeyBeepSwitchTest(unittest.IsolatedAsyncioTestCase):
+    """The AC key beep switch (`echoStatus`) is inverted (issue #152).
+
+    On the reporter's AS35XCAHRA (2026-12-01) `echoStatus` 1 silences the unit and 0
+    lets it beep, so "Key beep" on must send 0. The description is taken from the real
+    switch table, not rebuilt here, so a lost `inverted` flag fails these tests.
+    """
+
+    _DESC = next(d for d in switch._AC_SWITCHES if d.param == "echoStatus")
+
+    def _switch(self, params: dict, attributes: dict | None = None):
+        cmd = RecordingCommand(params)
+        coordinator = FakeCoordinator(_ac({"settings": cmd}, attributes))
+        entity = switch.HonSettingsSwitch(coordinator, "ac-1", self._DESC, FakeClient())
+        entity.hass = FakeHass()
+        return entity, cmd
+
+    def test_description_is_inverted_and_keeps_its_unique_id_key(self) -> None:
+        self.assertTrue(self._DESC.inverted)
+        self.assertEqual("eco", self._DESC.key)
+
+    def test_only_echo_status_is_inverted(self) -> None:
+        inverted = [d.param for d in switch._AC_SWITCHES if d.inverted]
+        self.assertEqual(["echoStatus"], inverted)
+
+    async def test_turn_on_sends_0(self) -> None:
+        entity, cmd = self._switch({"echoStatus": Param("1")})
+        await entity.async_turn_on()
+        self.assertEqual({"echoStatus": "0"}, cmd.sent)
+
+    async def test_turn_off_sends_1(self) -> None:
+        entity, cmd = self._switch({"echoStatus": Param("0")})
+        await entity.async_turn_off()
+        self.assertEqual({"echoStatus": "1"}, cmd.sent)
+
+    async def test_is_on_when_the_command_holds_0(self) -> None:
+        # The command, not the frozen shadow, is read (issue #152); after a reload it
+        # holds the schema default 0, the unit's factory beep, so the switch reads on.
+        beeping, _ = self._switch({"echoStatus": Param("0")}, {"echoStatus": "1"})
+        silent, _ = self._switch({"echoStatus": Param("1")}, {"echoStatus": "0"})
+        self.assertIs(True, beeping.is_on)
+        self.assertIs(False, silent.is_on)
+
+    async def test_unknown_stays_unknown(self) -> None:
+        entity, _ = self._switch({}, {"echoStatus": "1"})
+        self.assertIsNone(entity.is_on)
+
+
 class SettingsSwitchChannelTest(unittest.IsolatedAsyncioTestCase):
     """Which appliances still put the WHOLE `settings` group on the wire.
 

@@ -128,6 +128,9 @@ class HonSettingsSwitchDescription:
     param: str
     icon: str | None = None
     sparse_command: str | None = None
+    # True when the parameter's 1 means the switch is OFF: the AC `echoStatus`, where
+    # 1 silences the key beep (#152, verified on the unit by the reporter 2026-12-01).
+    inverted: bool = False
 
 
 # AC switches: 0/1 parameters confirmed in the settings command of Roberto's AC.
@@ -136,8 +139,10 @@ _AC_SWITCHES: tuple[HonSettingsSwitchDescription, ...] = (
     HonSettingsSwitchDescription(key="sleep", param="silentSleepStatus", icon="mdi:power-sleep"),
     HonSettingsSwitchDescription(key="mute", param="muteStatus", icon="mdi:volume-off"),
     # echoStatus is the key beep (#152): named so since 2026-12-01; the key stays for
-    # the unique_id. The ECO mode of the app is HonAcEcoModeSwitch.
-    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:volume-high"),
+    # the unique_id. 0 = the unit beeps, 1 = silent, hence inverted. The ECO mode of the
+    # app is HonAcEcoModeSwitch.
+    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:volume-high",
+                                 inverted=True),
     HonSettingsSwitchDescription(key="rapid", param="rapidMode", icon="mdi:fan-plus"),
     HonSettingsSwitchDescription(key="health", param="healthMode", icon="mdi:heart-pulse"),
     HonSettingsSwitchDescription(key="self_clean", param="selfCleaningStatus", icon="mdi:spray-bottle"),
@@ -1377,7 +1382,7 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
         raw = self._readback()
         if raw is None:
             return None
-        return str(raw) == "1"
+        return (str(raw) == "1") != self._desc.inverted
 
     def _readback(self):
         """The raw value the switch state is read from, or None when unknown.
@@ -1394,10 +1399,10 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
         return getattr(param, "value", None) if param is not None else None
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self._set_param("1")
+        await self._set_param("0" if self._desc.inverted else "1")
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self._set_param("0")
+        await self._set_param("1" if self._desc.inverted else "0")
 
     async def _set_param(self, value: str) -> None:
         appliance = self._appliance
