@@ -1114,6 +1114,19 @@ class AcKeyBeepSwitchTest(unittest.IsolatedAsyncioTestCase):
         entity, _ = self._switch({}, {"echoStatus": "1"})
         self.assertIsNone(entity.is_on)
 
+    async def test_a_value_other_than_0_or_1_is_unknown(self) -> None:
+        # Read as "not 1" it would become on through the inversion (Sourcery, PR #157).
+        entity, _ = self._switch({"echoStatus": Param("2")}, {"echoStatus": "2"})
+        self.assertIsNone(entity.is_on)
+
+    async def test_a_plain_switch_reads_a_value_other_than_0_or_1_as_unknown(self) -> None:
+        desc = switch.HonSettingsSwitchDescription(key="mute", param="muteStatus")
+        coordinator = FakeCoordinator(
+            _ac({"settings": RecordingCommand({"muteStatus": Param("0")})}, {"muteStatus": "2"})
+        )
+        entity = switch.HonSettingsSwitch(coordinator, "ac-1", desc, FakeClient())
+        self.assertIsNone(entity.is_on)
+
 
 class SettingsSwitchChannelTest(unittest.IsolatedAsyncioTestCase):
     """Which appliances still put the WHOLE `settings` group on the wire.

@@ -1379,8 +1379,10 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
         # writes (sync_params_to_command skips shadow-absent keys), so falling back to the
         # command value would manufacture a confidently-stale state; honest unknown (None)
         # is correct. The real WC/AC mirror lightStatus, so this returns a value in practice.
+        # A value other than 0/1 is unknown too: read as off it would turn into on once
+        # the switch is inverted (the AC key beep, #152).
         raw = self._readback()
-        if raw is None:
+        if raw is None or str(raw) not in ("0", "1"):
             return None
         return (str(raw) == "1") != self._desc.inverted
 
