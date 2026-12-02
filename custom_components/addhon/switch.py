@@ -14,6 +14,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from .ac_command import async_send_settings, settings_param, with_flag_companions
 from .ac_eco import (
@@ -128,6 +129,9 @@ class HonSettingsSwitchDescription:
     param: str
     icon: str | None = None
     sparse_command: str | None = None
+    # True when the parameter's 1 means the switch is OFF: the AC `echoStatus`, where
+    # 1 silences the key beep (#152, verified on the unit by the reporter 2026-12-01).
+    inverted: bool = False
 
 
 # AC switches: 0/1 parameters confirmed in the settings command of Roberto's AC.
@@ -136,8 +140,10 @@ _AC_SWITCHES: tuple[HonSettingsSwitchDescription, ...] = (
     HonSettingsSwitchDescription(key="sleep", param="silentSleepStatus", icon="mdi:power-sleep"),
     HonSettingsSwitchDescription(key="mute", param="muteStatus", icon="mdi:volume-off"),
     # echoStatus is the key beep (#152): named so since 2026-12-01; the key stays for
-    # the unique_id. The ECO mode of the app is HonAcEcoModeSwitch.
-    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:volume-high"),
+    # the unique_id. 0 = the unit beeps, 1 = silent, hence inverted. The ECO mode of the
+    # app is HonAcEcoModeSwitch.
+    HonSettingsSwitchDescription(key="eco", param="echoStatus", icon="mdi:volume-high",
+                                 inverted=True),
     HonSettingsSwitchDescription(key="rapid", param="rapidMode", icon="mdi:fan-plus"),
     HonSettingsSwitchDescription(key="health", param="healthMode", icon="mdi:heart-pulse"),
     HonSettingsSwitchDescription(key="self_clean", param="selfCleaningStatus", icon="mdi:spray-bottle"),
@@ -1342,14 +1348,25 @@ class HonRefModeSwitch(HonBaseEntity, SwitchEntity):
             ) from err
 
 
-class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
+class _WrittenValueData(ExtraStoredData):
+    """The value Home Assistant last wrote to an unsynced settings key, kept for the next start."""
+
+    def __init__(self, written: str) -> None:
+        self.written = written
+
+    def as_dict(self) -> dict[str, str]:
+        return {"written": self.written}
+
+
+class HonSettingsSwitch(HonBaseEntity, SwitchEntity, RestoreEntity):
     """Boolean switch on a parameter of the `settings` command.
 
     Serves the air conditioner toggles, the wine-cooler interior light and the cooker
     hood's light and delayed switch-off: all write a 0/1 parameter of the same
     `settings` command and read it back from the shadow via _get_attr, except a key the
     engine never syncs from the shadow (the AC `echoStatus`, issue #152), which is read
-    from the `settings` command instead (see `_readback`). They differ only in the write
+    from the `settings` command instead (see `_readback`) and whose last written value
+    survives a restart (see `async_added_to_hass`). They differ only in the write
     CHANNEL, which `HonSettingsSwitchDescription.sparse_command` selects and
     `_set_param` branches on once -- see that class for why the hood and the wine
     cooler cannot use the full-group sender the air conditioner needs.
@@ -1358,6 +1375,9 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
     def __init__(self, coordinator, appliance_id: str, description: HonSettingsSwitchDescription, client=None) -> None:
         super().__init__(coordinator, appliance_id, client)
         self._desc = description
+        # The value this switch last wrote, kept only for a key the engine never syncs
+        # from the shadow: the one thing that can put it back after a restart.
+        self._written: str | None = None
         self._attr_translation_key = description.key
         self._attr_unique_id = f"{appliance_id}_{description.key}"
         if description.icon:
@@ -1367,17 +1387,49 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
             redact_id(self._attr_unique_id, appliance_id), redact_id(appliance_id), description.param,
         )
 
+    def _unsynced(self) -> bool:
+        return shadow_unsynced(self._appliance_data.get("type"), self._desc.param)
+
+    async def async_added_to_hass(self) -> None:
+        # Issue #152: the AC `echoStatus` shadow never follows the unit, so after a
+        # restart the `settings` command holds the schema default, and the next send
+        # (a temperature, another switch) would write it back to the unit. The value
+        # Home Assistant last wrote goes back into the command first; a value it never
+        # wrote is not invented.
+        if self._unsynced():
+            last = await self.async_get_last_extra_data()
+            written = (last.as_dict() if last is not None else {}).get("written")
+            param = settings_param(self._appliance, self._desc.param)
+            if written in ("0", "1") and param is not None:
+                try:
+                    param.value = written
+                    self._written = written
+                except ValueError:
+                    _LOGGER.debug(
+                        "Switch debug: %s=%s not restored id=%s",
+                        self._desc.param, written, redact_id(self._appliance_id),
+                    )
+        await super().async_added_to_hass()
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData | None:
+        return _WrittenValueData(self._written) if self._written is not None else None
+
     @property
     def is_on(self) -> bool | None:
-        # Read the mirrored shadow value only. A settings-command param that the device
-        # does not mirror into the shadow is refreshed only at load time / by our own
+        # Read the mirrored shadow value only, except a key the shadow never follows (the
+        # AC `echoStatus`, #152), read from the command that holds Home Assistant's last
+        # write, kept across a restart (see `_readback`). A settings-command param that the
+        # device does not mirror into the shadow is refreshed only at load time / by our own
         # writes (sync_params_to_command skips shadow-absent keys), so falling back to the
         # command value would manufacture a confidently-stale state; honest unknown (None)
         # is correct. The real WC/AC mirror lightStatus, so this returns a value in practice.
+        # A value other than 0/1 is unknown too: read as off it would turn into on once
+        # the switch is inverted (the AC key beep, #152).
         raw = self._readback()
-        if raw is None:
+        if raw is None or str(raw) not in ("0", "1"):
             return None
-        return str(raw) == "1"
+        return (str(raw) == "1") != self._desc.inverted
 
     def _readback(self):
         """The raw value the switch state is read from, or None when unknown.
@@ -1385,19 +1437,20 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
         The shadow attribute (via _get_attr) for every parameter, except a key the
         engine never syncs from the shadow (`shadow_unsynced`; issue #152: the AC
         `echoStatus`, whose shadow stays frozen after a delivered write). That key is
-        read from the `settings` command, which holds what Home Assistant last wrote
-        (the schema default after a reload) and is what the next send carries.
+        read from the `settings` command, which holds what Home Assistant last wrote,
+        kept across a restart, or the schema default when it never wrote one, and is
+        what the next send carries.
         """
-        if not shadow_unsynced(self._appliance_data.get("type"), self._desc.param):
+        if not self._unsynced():
             return self._get_attr(self._desc.param)
         param = settings_param(self._appliance, self._desc.param)
         return getattr(param, "value", None) if param is not None else None
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self._set_param("1")
+        await self._set_param("0" if self._desc.inverted else "1")
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self._set_param("0")
+        await self._set_param("1" if self._desc.inverted else "0")
 
     async def _set_param(self, value: str) -> None:
         appliance = self._appliance
@@ -1422,6 +1475,8 @@ class HonSettingsSwitch(HonBaseEntity, SwitchEntity):
                 if self._appliance_data.get("type") == APPLIANCE_AC:
                     patch = with_flag_companions(appliance, param, value)
                 await async_send_settings(self.hass, client, appliance, patch)
+                if self._unsynced():
+                    self._written = value
             else:
                 # Cooker hood and wine cooler: this parameter alone (plus whatever
                 # the live schema marks mandatory, which on both is nothing). `action` is

@@ -27,6 +27,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -1065,6 +1066,132 @@ class AcSwitchWritePathTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HomeAssistantError) as ctx:
             await entity.async_turn_on()
         self.assertEqual("inner_sw", getattr(ctx.exception, "translation_key", None))
+
+
+class AcKeyBeepSwitchTest(unittest.IsolatedAsyncioTestCase):
+    """The AC key beep switch (`echoStatus`) is inverted (issue #152).
+
+    On the reporter's AS35XCAHRA (2026-12-01) `echoStatus` 1 silences the unit and 0
+    lets it beep, so "Key beep" on must send 0. The description is taken from the real
+    switch table, not rebuilt here, so a lost `inverted` flag fails these tests.
+    """
+
+    _DESC = next(d for d in switch._AC_SWITCHES if d.param == "echoStatus")
+
+    def _switch(self, params: dict, attributes: dict | None = None):
+        cmd = RecordingCommand(params)
+        coordinator = FakeCoordinator(_ac({"settings": cmd}, attributes))
+        entity = switch.HonSettingsSwitch(coordinator, "ac-1", self._DESC, FakeClient())
+        entity.hass = FakeHass()
+        return entity, cmd
+
+    def test_description_is_inverted_and_keeps_its_unique_id_key(self) -> None:
+        self.assertTrue(self._DESC.inverted)
+        self.assertEqual("eco", self._DESC.key)
+
+    def test_only_echo_status_is_inverted(self) -> None:
+        inverted = [d.param for d in switch._AC_SWITCHES if d.inverted]
+        self.assertEqual(["echoStatus"], inverted)
+
+    async def test_turn_on_sends_0(self) -> None:
+        entity, cmd = self._switch({"echoStatus": Param("1")})
+        await entity.async_turn_on()
+        self.assertEqual({"echoStatus": "0"}, cmd.sent)
+
+    async def test_turn_off_sends_1(self) -> None:
+        entity, cmd = self._switch({"echoStatus": Param("0")})
+        await entity.async_turn_off()
+        self.assertEqual({"echoStatus": "1"}, cmd.sent)
+
+    async def test_is_on_when_the_command_holds_0(self) -> None:
+        # The command, not the frozen shadow, is read (issue #152); after a reload it
+        # holds the schema default 0, the unit's factory beep, so the switch reads on.
+        beeping, _ = self._switch({"echoStatus": Param("0")}, {"echoStatus": "1"})
+        silent, _ = self._switch({"echoStatus": Param("1")}, {"echoStatus": "0"})
+        self.assertIs(True, beeping.is_on)
+        self.assertIs(False, silent.is_on)
+
+    async def test_unknown_stays_unknown(self) -> None:
+        entity, _ = self._switch({}, {"echoStatus": "1"})
+        self.assertIsNone(entity.is_on)
+
+    async def test_a_value_other_than_0_or_1_is_unknown(self) -> None:
+        # Read as "not 1" it would become on through the inversion (Sourcery, PR #157).
+        entity, _ = self._switch({"echoStatus": Param("2")}, {"echoStatus": "2"})
+        self.assertIsNone(entity.is_on)
+
+    async def _restarted(self, stored, params=None, attributes=None):
+        """The switch as Home Assistant adds it again, with `stored` as its restore data."""
+        entity, cmd = self._switch(params or {"echoStatus": Param("0")}, attributes)
+
+        class _Stored:
+            def as_dict(self):
+                return stored
+
+        async def _last():
+            return None if stored is None else _Stored()
+
+        with mock.patch.object(entity, "async_get_last_extra_data", _last):
+            await entity.async_added_to_hass()
+        return entity, cmd
+
+    async def test_a_written_value_is_kept_for_the_next_start(self) -> None:
+        entity, _ = self._switch({"echoStatus": Param("0")})
+        self.assertIsNone(entity.extra_restore_state_data)
+        await entity.async_turn_off()
+        self.assertEqual({"written": "1"}, entity.extra_restore_state_data.as_dict())
+
+    async def test_a_failed_send_keeps_nothing(self) -> None:
+        cmd = FailingCommand({"echoStatus": Param("0")})
+        entity = switch.HonSettingsSwitch(
+            FakeCoordinator(_ac({"settings": cmd})), "ac-1", self._DESC, FakeClient()
+        )
+        entity.hass = FakeHass()
+        with self.assertRaises(HomeAssistantError):
+            await entity.async_turn_off()
+        self.assertIsNone(entity.extra_restore_state_data)
+
+    async def test_the_restored_value_goes_back_into_the_command(self) -> None:
+        # Sourcery, PR #157: after a restart the command held the schema default 0, so
+        # the switch read on and the next settings send turned the beep back on.
+        entity, cmd = await self._restarted({"written": "1"}, attributes={"echoStatus": "0"})
+        self.assertEqual("1", cmd.parameters["echoStatus"].value)
+        self.assertIs(False, entity.is_on)
+        self.assertEqual({"written": "1"}, entity.extra_restore_state_data.as_dict())
+
+    async def test_nothing_stored_leaves_the_default(self) -> None:
+        entity, cmd = await self._restarted(None)
+        self.assertEqual("0", cmd.parameters["echoStatus"].value)
+        self.assertIsNone(entity.extra_restore_state_data)
+
+    async def test_a_malformed_stored_value_is_ignored(self) -> None:
+        entity, cmd = await self._restarted({"written": "2"})
+        self.assertEqual("0", cmd.parameters["echoStatus"].value)
+        self.assertIsNone(entity.extra_restore_state_data)
+
+    async def test_a_synced_switch_restores_nothing(self) -> None:
+        desc = switch.HonSettingsSwitchDescription(key="mute", param="muteStatus")
+        cmd = RecordingCommand({"muteStatus": Param("0")})
+        entity = switch.HonSettingsSwitch(
+            FakeCoordinator(_ac({"settings": cmd}, {"muteStatus": "0"})), "ac-1", desc, FakeClient()
+        )
+        entity.hass = FakeHass()
+
+        async def _last():
+            raise AssertionError("a synced switch must not read restore data")
+
+        with mock.patch.object(entity, "async_get_last_extra_data", _last):
+            await entity.async_added_to_hass()
+        await entity.async_turn_on()
+        self.assertIsNone(entity.extra_restore_state_data)
+
+    async def test_a_plain_switch_reads_a_value_other_than_0_or_1_as_unknown(self) -> None:
+        desc = switch.HonSettingsSwitchDescription(key="mute", param="muteStatus")
+        coordinator = FakeCoordinator(
+            _ac({"settings": RecordingCommand({"muteStatus": Param("0")})}, {"muteStatus": "2"})
+        )
+        entity = switch.HonSettingsSwitch(coordinator, "ac-1", desc, FakeClient())
+        self.assertIsNone(entity.is_on)
 
 
 class SettingsSwitchChannelTest(unittest.IsolatedAsyncioTestCase):
