@@ -301,6 +301,56 @@ class EcoSwitchEndToEndTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(entity.is_on)
 
 
+_ECHO = {"typology": "range", "category": "command", "mandatory": 1, "defaultValue": "0",
+         "minimumValue": "0", "maximumValue": "1", "incrementValue": "1"}
+
+
+def _echo_catalog() -> dict:
+    """`_catalog()` with the key beep where the real AC declares it (issue #152).
+
+    The dumps of mik (2026-08-15) and aires (2026-11-09) declare `echoStatus` in
+    `settings`, in every `startProgram` category and in `stopProgram`, mandatory,
+    range 0..1, default 0.
+    """
+    catalog = _catalog()
+    for program in catalog["startProgram"].values():
+        program["parameters"]["echoStatus"] = dict(_ECHO)
+    catalog["settings"] = {"setParameters": {
+        "description": "", "protocolType": "", "parameters": {"echoStatus": dict(_ECHO)}}}
+    catalog["stopProgram"] = {"description": "", "protocolType": "", "parameters": {
+        "onOffStatus": {"typology": "fixed", "category": "command", "mandatory": 1,
+                        "fixedValue": "0"},
+        "echoStatus": dict(_ECHO)}}
+    return catalog
+
+
+class KeyBeepOnProgramsTest(unittest.IsolatedAsyncioTestCase):
+    """Issue #152: the Eco start carries the key beep Home Assistant set.
+
+    maybejoe (2026-12-05): with the beep off, a start beeped, because `startProgram`
+    went out with its own `echoStatus` default 0. The climate sends are covered in
+    tests/test_ac_write_path.py `AcKeyBeepOnProgramsTest`.
+    """
+
+    async def test_the_eco_start_carries_the_silenced_beep(self) -> None:
+        connection = _Connection(_echo_catalog())
+        entity, appliance, _coordinator = await _switch(connection, _ON_COOL)
+        appliance.commands["settings"].parameters["echoStatus"].value = "1"
+        await entity.async_turn_on()
+        body = connection.posts[-1]
+        self.assertEqual("1", body["ancillaryParameters"]["ecoMode"])
+        self.assertEqual("1", str(body["parameters"]["echoStatus"]))
+        # For this send only: the programme keeps its own default for the next start.
+        cool = appliance.commands["startProgram"].categories["iot_cool"]
+        self.assertEqual("0", str(cool.parameters["echoStatus"].value))
+
+    async def test_never_set_from_home_assistant_sends_the_default(self) -> None:
+        connection = _Connection(_echo_catalog())
+        entity, _appliance_, _coordinator = await _switch(connection, _ON_COOL)
+        await entity.async_turn_on()
+        self.assertEqual("0", str(connection.posts[-1]["parameters"]["echoStatus"]))
+
+
 class NoteSentCommandTest(unittest.TestCase):
     def test_only_starts_are_kept(self) -> None:
         from custom_components.addhon.client.engine.appliance import HonAppliance

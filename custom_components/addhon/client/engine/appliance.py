@@ -54,7 +54,8 @@ _UNREAD = object()
 # its lastUpdate frozen since 2025-02-10: the shadow does not follow that parameter.
 # Copying it would put the stale value back into `settings`, and the next whole-group
 # send (temperature, fan, any switch) would undo what Home Assistant wrote. The command
-# keeps the last written value instead (the schema default after a reload).
+# keeps the last written value instead (kept across a restart by the switch), and the
+# AC startProgram and stopProgram carry it too (ac_command.unsynced_settings).
 _SHADOW_UNSYNCED: Mapping[str, frozenset[str]] = MappingProxyType(
     {"AC": frozenset({"echoStatus"})}
 )
@@ -62,7 +63,12 @@ _SHADOW_UNSYNCED: Mapping[str, frozenset[str]] = MappingProxyType(
 
 def shadow_unsynced(appliance_type: Any, key: str) -> bool:
     """True when `key` of this appliance type is never synced from the shadow."""
-    return key in _SHADOW_UNSYNCED.get(str(appliance_type or "").upper(), frozenset())
+    return key in shadow_unsynced_keys(appliance_type)
+
+
+def shadow_unsynced_keys(appliance_type: Any) -> frozenset[str]:
+    """The keys of this appliance type never synced from the shadow (issue #152)."""
+    return _SHADOW_UNSYNCED.get(str(appliance_type or "").upper(), frozenset())
 
 
 _CYCLE_MODES = frozenset({2, 3, 5})
