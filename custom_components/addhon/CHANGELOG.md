@@ -16,6 +16,10 @@ the notes were generated automatically carry a link to their diff instead of a s
   switch went out with the unit's own beep setting, so the unit beeped even with
   "Key beep" off (#152). They now carry the setting chosen in Home Assistant; nothing
   changes where the switch was never used.
+- **A scene that sets "Key beep" and the mode together keeps the beep it chose**: the
+  start or stop read the beep setting when Home Assistant asked for it, so a "Key beep"
+  change sent in the same moment could be undone by it. It is now read right before
+  the command goes out.
 - **The air-conditioner "Key beep" switch now reads as its name says**: on means the
   unit beeps on each command, off means it stays silent (#152, checked on the unit by
   the reporter). It worked the other way round, as the old "Eco" switch did. The entity

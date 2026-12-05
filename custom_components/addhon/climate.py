@@ -648,7 +648,7 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                 )
                 await async_send_program(
                     self.hass, client, appliance, program_code,
-                    {**unsynced_settings(appliance), "tempSel": send_value},
+                    unsynced_settings(appliance, extra={"tempSel": send_value}),
                 )
             elif plan == "start":
                 _LOGGER.debug(

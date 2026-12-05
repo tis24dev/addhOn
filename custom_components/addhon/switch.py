@@ -1569,11 +1569,11 @@ class HonAcEcoModeSwitch(HonBaseEntity, SwitchEntity):
                 translation_key="program_not_supported",
                 translation_placeholders={"program": self.KEY},
             )
-        # The key beep as Home Assistant set it (issue #152), then the eco values.
-        overrides = {
-            **unsynced_settings(appliance),
-            **eco_overrides(program_category(appliance, program), on),
-        }
+        # The key beep as Home Assistant set it (issue #152), read when the start goes
+        # out, then the eco values.
+        overrides = unsynced_settings(
+            appliance, extra=eco_overrides(program_category(appliance, program), on)
+        )
         try:
             _LOGGER.debug(
                 "Switch debug: eco mode %s -> startProgram %s %s id=%s",

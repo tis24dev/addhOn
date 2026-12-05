@@ -12,6 +12,7 @@ Centralizing this here avoids divergences between climate.py and switch.py.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 import logging
 
 from .client.engine.appliance import shadow_unsynced_keys
@@ -36,7 +37,42 @@ def settings_param(appliance, name):
     return None
 
 
-def unsynced_settings(appliance, command_name: str | None = None) -> dict[str, str]:
+class UnsyncedSettings(Mapping[str, str]):
+    """`unsynced_settings` read each time it is walked, with `extra` on top.
+
+    The senders walk their parameters inside the send coroutine, on the client's own
+    loop, right before applying them. Read there, a key beep written by the switch
+    in the same moment (a scene setting it with the mode) is the value that goes out,
+    not the one Home Assistant held when the mode change was asked (review of PR #159).
+    """
+
+    def __init__(
+        self, appliance, command_name: str | None = None,
+        extra: Mapping[str, str] | None = None,
+    ) -> None:
+        self._appliance = appliance
+        self._command_name = command_name
+        self._extra = dict(extra or {})
+
+    def _current(self) -> dict[str, str]:
+        return {**_unsynced_now(self._appliance, self._command_name), **self._extra}
+
+    def __getitem__(self, key: str) -> str:
+        return self._current()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._current())
+
+    def __len__(self) -> int:
+        return len(self._current())
+
+    def __repr__(self) -> str:
+        return repr(self._current())
+
+
+def unsynced_settings(
+    appliance, command_name: str | None = None, extra: Mapping[str, str] | None = None,
+) -> UnsyncedSettings:
     """The `settings` value of each key the shadow never follows, for another command.
 
     Issue #152: the AC `echoStatus` (the key beep) is kept in `settings`, where Home
@@ -46,7 +82,13 @@ def unsynced_settings(appliance, command_name: str | None = None) -> dict[str, s
     or the default when it never wrote one, so nothing changes for whoever never did.
     With `command_name`, only the keys that command declares (a send through
     `async_send_command` refuses the others); `async_send_program` skips them itself.
+    `extra` goes on top (the setpoint of a start, the eco values). The value is read
+    when the sender walks it, not here (`UnsyncedSettings`).
     """
+    return UnsyncedSettings(appliance, command_name, extra)
+
+
+def _unsynced_now(appliance, command_name: str | None) -> dict[str, str]:
     out: dict[str, str] = {}
     for name in sorted(shadow_unsynced_keys(getattr(appliance, "appliance_type", None))):
         param = settings_param(appliance, name)

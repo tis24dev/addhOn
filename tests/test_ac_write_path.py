@@ -854,6 +854,51 @@ class AcKeyBeepOnProgramsTest(unittest.IsolatedAsyncioTestCase):
         await entity.async_set_hvac_mode(HVACMode.COOL)
         self.assertNotIn("echoStatus", start.sent)
 
+    def _late_write(self, entity, settings) -> None:
+        """A key beep write landing between the request and the send (review of PR #159).
+
+        Runs on the client side, right before the send coroutine, as the switch's own
+        send does when a scene sets the beep and the mode in the same moment.
+        """
+        class _Client(FakeClient):
+            def run_command_sync(self, coro) -> None:
+                settings.parameters["echoStatus"].value = "1"
+                super().run_command_sync(coro)
+
+        entity._client = _Client()
+
+    async def test_a_mode_change_sends_the_beep_written_after_it_was_asked(self) -> None:
+        entity, settings, start, _ = self._climate("0")
+        self._late_write(entity, settings)
+        await entity.async_set_hvac_mode(HVACMode.HEAT)
+        self.assertEqual("1", start.sent["echoStatus"])
+
+    async def test_a_power_off_sends_the_beep_written_after_it_was_asked(self) -> None:
+        entity, settings, _, stop = self._climate("0")
+        self._late_write(entity, settings)
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        self.assertEqual("1", stop.sent["echoStatus"])
+
+    async def test_a_temperature_start_sends_the_beep_written_after_it_was_asked(self) -> None:
+        entity, settings, start, _ = self._climate("0")
+        start.parameters["tempSel"] = Param("26")
+        self._late_write(entity, settings)
+        await entity.async_set_temperature(temperature=24, hvac_mode=HVACMode.HEAT)
+        self.assertEqual(("1", "24"), (start.sent["echoStatus"], start.sent["tempSel"]))
+
+    def test_the_mapping_is_read_when_walked_with_extra_on_top(self) -> None:
+        from custom_components.addhon import ac_command
+
+        _, settings, _, _ = self._climate("0")
+        appliance = types.SimpleNamespace(
+            commands={"settings": settings}, appliance_type="AC"
+        )
+        lazy = ac_command.unsynced_settings(appliance, extra={"tempSel": "24"})
+        settings.parameters["echoStatus"].value = "1"
+        self.assertEqual({"echoStatus": "1", "tempSel": "24"}, dict(lazy))
+        over = ac_command.unsynced_settings(appliance, extra={"echoStatus": "0"})
+        self.assertEqual({"echoStatus": "0"}, dict(over))
+
     async def test_another_appliance_type_keeps_the_command_default(self) -> None:
         entity, _, _, stop = self._climate("1")
         entity.coordinator.data["ac-1"]["appliance"].appliance_type = "WC"
