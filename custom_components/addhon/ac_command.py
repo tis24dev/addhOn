@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import logging
 
-from .hon_commands import async_send_command
+from .client.engine.appliance import shadow_unsynced_keys
+from .hon_commands import async_send_command, command_param
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +34,29 @@ def settings_param(appliance, name):
     if isinstance(params, dict):
         return params.get(name)
     return None
+
+
+def unsynced_settings(appliance, command_name: str | None = None) -> dict[str, str]:
+    """The `settings` value of each key the shadow never follows, for another command.
+
+    Issue #152: the AC `echoStatus` (the key beep) is kept in `settings`, where Home
+    Assistant writes it, while `startProgram` and `stopProgram` declare it too, mandatory
+    with default 0, so a mode change, a power on or off went out with the unit beeping
+    again. Those sends carry the `settings` value instead: Home Assistant's last write,
+    or the default when it never wrote one, so nothing changes for whoever never did.
+    With `command_name`, only the keys that command declares (a send through
+    `async_send_command` refuses the others); `async_send_program` skips them itself.
+    """
+    out: dict[str, str] = {}
+    for name in sorted(shadow_unsynced_keys(getattr(appliance, "appliance_type", None))):
+        param = settings_param(appliance, name)
+        value = getattr(param, "value", None) if param is not None else None
+        if value is None:
+            continue
+        if command_name is not None and command_param(appliance, command_name, name) is None:
+            continue
+        out[name] = str(value)
+    return out
 
 
 # Self-clean flags. On the settings write path these must be 0 whenever HA starts or

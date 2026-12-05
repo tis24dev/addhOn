@@ -795,6 +795,72 @@ class AcClimateProgramWritePathTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(0, coordinator.refreshes)
 
 
+class AcKeyBeepOnProgramsTest(unittest.IsolatedAsyncioTestCase):
+    """Issue #152: every AC start and stop carries the key beep Home Assistant set.
+
+    maybejoe (2026-12-05): with the beep off, temperature and fan changes were silent
+    but a mode change or a power off beeped. The real AC declares `echoStatus` in
+    `startProgram` and `stopProgram` too, mandatory with default 0 (dumps of mik
+    2026-08-15 and aires 2026-11-09), and those sends carried that 0.
+    """
+
+    def _climate(self, echo: str | None, *, declared: bool = True):
+        entity, settings, start, stop, coord = _program_climate()
+        appliance = coord.data["ac-1"]["appliance"]
+        appliance.appliance_type = "AC"
+        if echo is not None:
+            settings.parameters["echoStatus"] = Param(echo)
+        if declared:
+            start.parameters["echoStatus"] = Param("0")
+            stop.parameters["echoStatus"] = Param("0")
+        return entity, settings, start, stop
+
+    async def test_a_mode_change_carries_the_settings_value(self) -> None:
+        entity, settings, start, _ = self._climate("1")
+        await entity.async_set_hvac_mode(HVACMode.HEAT)
+        self.assertEqual("1", start.sent["echoStatus"])
+        self.assertEqual("iot_heat", start.sent["program"])
+        self.assertEqual(0, settings.send_calls)
+
+    async def test_a_power_off_carries_the_settings_value(self) -> None:
+        entity, _, _, stop = self._climate("1")
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        self.assertEqual({"onOffStatus": "0", "echoStatus": "1"}, stop.sent)
+
+    async def test_a_power_on_carries_the_settings_value(self) -> None:
+        entity, _, start, _ = self._climate("1")
+        await entity.async_turn_on()
+        self.assertEqual(
+            {"onOffStatus": "1", "program": "iot_simple_start", "echoStatus": "1"},
+            start.sent,
+        )
+
+    async def test_a_temperature_with_a_mode_carries_the_settings_value(self) -> None:
+        entity, _, start, _ = self._climate("1")
+        start.parameters["tempSel"] = Param("26")
+        await entity.async_set_temperature(temperature=24, hvac_mode=HVACMode.HEAT)
+        self.assertEqual("1", start.sent["echoStatus"])
+        self.assertEqual("24", start.sent["tempSel"])
+
+    async def test_the_default_goes_out_while_home_assistant_never_set_it(self) -> None:
+        entity, _, _, stop = self._climate("0")
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        self.assertEqual("0", stop.sent["echoStatus"])
+
+    async def test_a_command_without_the_key_is_sent_as_before(self) -> None:
+        entity, _, start, stop = self._climate("1", declared=False)
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        self.assertEqual({"onOffStatus": "0"}, stop.sent)
+        await entity.async_set_hvac_mode(HVACMode.COOL)
+        self.assertNotIn("echoStatus", start.sent)
+
+    async def test_another_appliance_type_keeps_the_command_default(self) -> None:
+        entity, _, _, stop = self._climate("1")
+        entity.coordinator.data["ac-1"]["appliance"].appliance_type = "WC"
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        self.assertEqual({"onOffStatus": "0", "echoStatus": "0"}, stop.sent)
+
+
 class AcClimateProgramWinsOverSettingsTest(unittest.IsolatedAsyncioTestCase):
     """A model declaring BOTH surfaces must still drive power/mode via programs.
 

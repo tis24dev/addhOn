@@ -16,7 +16,12 @@ from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
-from .ac_command import async_send_settings, settings_param, with_flag_companions
+from .ac_command import (
+    async_send_settings,
+    settings_param,
+    unsynced_settings,
+    with_flag_companions,
+)
 from .ac_eco import (
     any_program_declares_eco,
     current_program,
@@ -1564,7 +1569,11 @@ class HonAcEcoModeSwitch(HonBaseEntity, SwitchEntity):
                 translation_key="program_not_supported",
                 translation_placeholders={"program": self.KEY},
             )
-        overrides = eco_overrides(program_category(appliance, program), on)
+        # The key beep as Home Assistant set it (issue #152), then the eco values.
+        overrides = {
+            **unsynced_settings(appliance),
+            **eco_overrides(program_category(appliance, program), on),
+        }
         try:
             _LOGGER.debug(
                 "Switch debug: eco mode %s -> startProgram %s %s id=%s",
