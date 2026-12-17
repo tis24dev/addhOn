@@ -42,19 +42,16 @@ from .const import (
 )
 from .debug_utils import command_names, redact_id
 from .ac_command import (
+    async_send_ac_stop,
     async_send_settings,
     fixed_vertical_value,
     param_allowed_values,
+    program_settings,
     settings_param,
-    unsynced_settings,
     with_self_clean_off,
 )
-from .hon_commands import async_send_command, param_range, param_values
+from .hon_commands import param_range, param_values
 from .program_options import async_send_program, startprogram_command
-
-# startProgram/stopProgram are the two program-based AC write commands (see
-# AC_PROGRAM_MAP in const.py). The names are stable across program category swaps.
-STOPPROGRAM_COMMAND = "stopProgram"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -447,14 +444,11 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
         try:
             if hvac_mode == HVACMode.OFF:
                 if program_based:
-                    # Program-based OFF: stopProgram carries the mandatory fixed
-                    # onOffStatus="0"; the engine serializes it. The key beep goes as
-                    # Home Assistant set it (issue #152).
+                    # Program-based OFF: stopProgram with onOffStatus="0" alone, as the
+                    # app sends it, plus the key beep as Home Assistant set it (issues
+                    # #152 and #160).
                     _LOGGER.debug("Climate debug: set_hvac_mode OFF -> stopProgram")
-                    await async_send_command(
-                        self.hass, client, appliance, STOPPROGRAM_COMMAND,
-                        unsynced_settings(appliance, STOPPROGRAM_COMMAND),
-                    )
+                    await async_send_ac_stop(self.hass, client, appliance)
                 else:
                     _LOGGER.debug("Climate debug: set_hvac_mode OFF -> onOffStatus=0")
                     await self._send_command_in_executor(
@@ -467,7 +461,8 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                     program_code,
                 )
                 await async_send_program(
-                    self.hass, client, appliance, program_code, unsynced_settings(appliance)
+                    self.hass, client, appliance, program_code,
+                    program_settings(appliance, program_code),
                 )
             else:
                 # HVACMode is a StrEnum: .value returns the string directly ("cool", "heat", etc.)
@@ -524,7 +519,7 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                 )
                 await async_send_program(
                     self.hass, client, appliance, AC_PROGRAM_SIMPLE_START,
-                    unsynced_settings(appliance),
+                    program_settings(appliance, AC_PROGRAM_SIMPLE_START),
                 )
             else:
                 _LOGGER.debug("Climate debug: turn_on -> onOffStatus=1 (mode preserved)")
@@ -648,7 +643,7 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                 )
                 await async_send_program(
                     self.hass, client, appliance, program_code,
-                    unsynced_settings(appliance, extra={"tempSel": send_value}),
+                    program_settings(appliance, program_code, extra={"tempSel": send_value}),
                 )
             elif plan == "start":
                 _LOGGER.debug(

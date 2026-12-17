@@ -243,6 +243,70 @@ class EcoSwitchEndToEndTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("5", body["parameters"]["windSpeed"])
         self.assertFalse(entity.is_on)
 
+    async def _switch_with_settings(self, values: dict):
+        catalog = _catalog()
+        params = copy.deepcopy(_program("1")["parameters"])
+        params["machMode"] = {"typology": "enum", "category": "command", "mandatory": 1,
+                              "defaultValue": "0", "enumValues": [0, 1, 2, 4, 6]}
+        catalog["settings"] = {"setParameters": {"description": "", "protocolType": "",
+                                                 "parameters": params}}
+        connection = _Connection(catalog)
+        entity, appliance, _coordinator = await _switch(
+            connection, {**_ON_COOL, "tempSel": "26", "windSpeed": "1",
+                         "windDirectionHorizontal": "4", "windDirectionVertical": "3"})
+        for key, value in values.items():
+            appliance.commands["settings"].parameters[key].value = value
+        return entity, connection
+
+    async def test_turn_off_gives_the_eco_values_back_and_keeps_the_rest(self) -> None:
+        # Issue #160: the unit runs Eco (26, fan 1, louvres 4/3) with mute on.
+        entity, connection = await self._switch_with_settings(
+            {"tempSel": "26", "windSpeed": "1", "windDirectionHorizontal": "4",
+             "windDirectionVertical": "3", "muteStatus": "1"})
+        await entity.async_turn_off()
+        body = connection.posts[0]
+        self.assertEqual("0", body["ancillaryParameters"]["ecoMode"])
+        self.assertEqual(
+            ("22", "5", "0", "5", "1"),
+            (str(body["parameters"]["tempSel"]), body["parameters"]["windSpeed"],
+             body["parameters"]["windDirectionHorizontal"],
+             body["parameters"]["windDirectionVertical"], body["parameters"]["muteStatus"]),
+        )
+
+    async def test_turn_off_after_a_restart_still_gives_the_programme_values(self) -> None:
+        # After a restart the category holds the last start recovered from the history,
+        # an Eco start included (26, fan 1, louvres 4/3): off still sends the schema's.
+        entity, connection = await self._switch_with_settings(
+            {"tempSel": "26", "windSpeed": "1"})
+        appliance = entity.coordinator.data[entity._appliance_id]["appliance"]
+        category = appliance.commands["startProgram"].categories["iot_cool"].parameters
+        for key, value in {"tempSel": "26", "windSpeed": "1",
+                           "windDirectionHorizontal": "4", "windDirectionVertical": "3"}.items():
+            category[key].value = value
+        await entity.async_turn_off()
+        body = connection.posts[0]["parameters"]
+        self.assertEqual(
+            ("22", "5", "0", "5"),
+            (str(body["tempSel"]), body["windSpeed"], body["windDirectionHorizontal"],
+             body["windDirectionVertical"]),
+        )
+
+    async def test_turn_on_keeps_the_unit_settings_under_the_eco_values(self) -> None:
+        # Issue #160: louvre 6 and setpoint 18 give way to the rule; the night flag the
+        # unit has is cleared by Eco itself, as the app does.
+        entity, connection = await self._switch_with_settings(
+            {"tempSel": "18", "windSpeed": "2", "windDirectionVertical": "6",
+             "silentSleepStatus": "1"})
+        await entity.async_turn_on()
+        body = connection.posts[0]
+        self.assertEqual(
+            ("1", "26", "1", "4", "3", "0"),
+            (body["ancillaryParameters"]["ecoMode"], str(body["parameters"]["tempSel"]),
+             body["parameters"]["windSpeed"], body["parameters"]["windDirectionHorizontal"],
+             body["parameters"]["windDirectionVertical"],
+             body["parameters"]["silentSleepStatus"]),
+        )
+
     async def test_heat_uses_the_heat_rule(self) -> None:
         connection = _Connection(_catalog())
         entity, _appliance_, _coordinator = await _switch(

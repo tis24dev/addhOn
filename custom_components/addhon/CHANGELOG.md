@@ -11,6 +11,15 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Power on, power off and mode changes keep the air conditioner's settings**: on an
+  air conditioner driven by programmes, these commands went out with the factory
+  defaults, so the vertical louvre went back to position 5, the target temperature
+  to 22 °C and the fan to auto (#160). Power off now sends only the power state and
+  the "Key beep" setting, as the hOn app does. Power on, a mode change and the ECO
+  mode switch now keep the louvres, temperature, fan and other settings the unit has;
+  ECO mode still applies its own values on top, and turning it off gives the
+  temperature, fan and louvres back to the programme's values, as the hOn app does.
+  Power on now resumes the last mode instead of starting in auto.
 - **"Key beep" off also silences mode changes and power on and off**: on an air
   conditioner driven by programmes, a mode change, a power on or off and the ECO mode
   switch went out with the unit's own beep setting, so the unit beeped even with

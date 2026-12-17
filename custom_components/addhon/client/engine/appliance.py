@@ -55,7 +55,8 @@ _UNREAD = object()
 # Copying it would put the stale value back into `settings`, and the next whole-group
 # send (temperature, fan, any switch) would undo what Home Assistant wrote. The command
 # keeps the last written value instead (kept across a restart by the switch), and the
-# AC startProgram and stopProgram carry it too (ac_command.unsynced_settings).
+# AC startProgram and stopProgram carry it too (ac_command.program_settings and
+# ac_command.async_send_ac_stop).
 _SHADOW_UNSYNCED: Mapping[str, frozenset[str]] = MappingProxyType(
     {"AC": frozenset({"echoStatus"})}
 )

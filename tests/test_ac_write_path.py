@@ -111,6 +111,11 @@ class RecordingCommand:
         self.send_calls += 1
         self.sent = {k: p.value for k, p in self.parameters.items()}
 
+    async def send_exact(self, params) -> None:
+        """The sparse send: only `params` go out (the AC power off, issue #160)."""
+        self.send_calls += 1
+        self.sent = dict(params)
+
 
 class FailingCommand(RecordingCommand):
     """Records the send attempt, then fails -- to exercise the rollback path."""
@@ -889,21 +894,131 @@ class AcKeyBeepOnProgramsTest(unittest.IsolatedAsyncioTestCase):
     def test_the_mapping_is_read_when_walked_with_extra_on_top(self) -> None:
         from custom_components.addhon import ac_command
 
-        _, settings, _, _ = self._climate("0")
+        _, settings, start, _ = self._climate("0")
         appliance = types.SimpleNamespace(
-            commands={"settings": settings}, appliance_type="AC"
+            commands={"settings": settings, "startProgram": start}, appliance_type="AC"
         )
-        lazy = ac_command.unsynced_settings(appliance, extra={"tempSel": "24"})
+        start.parameters["tempSel"] = Param("26")
+        lazy = ac_command.program_settings(appliance, None, extra={"tempSel": "24"})
         settings.parameters["echoStatus"].value = "1"
         self.assertEqual({"echoStatus": "1", "tempSel": "24"}, dict(lazy))
-        over = ac_command.unsynced_settings(appliance, extra={"echoStatus": "0"})
-        self.assertEqual({"echoStatus": "0"}, dict(over))
+        over = ac_command.program_settings(appliance, None, extra={"echoStatus": "0"})
+        self.assertEqual({"echoStatus": "0", "tempSel": "26"}, dict(over))
+        self.assertEqual(["tempSel", "echoStatus"], list(over))
 
-    async def test_another_appliance_type_keeps_the_command_default(self) -> None:
+    async def test_another_appliance_type_sends_the_power_off_alone(self) -> None:
         entity, _, _, stop = self._climate("1")
         entity.coordinator.data["ac-1"]["appliance"].appliance_type = "WC"
         await entity.async_set_hvac_mode(HVACMode.OFF)
-        self.assertEqual({"onOffStatus": "0", "echoStatus": "0"}, stop.sent)
+        self.assertEqual({"onOffStatus": "0"}, stop.sent)
+
+
+class AcProgramsKeepTheUnitSettingsTest(unittest.IsolatedAsyncioTestCase):
+    """Issue #160: a start or a stop keeps the unit's settings instead of the defaults.
+
+    SusoINC (AS35SBBHRA-MB, 2026-12-06): every `startProgram` and `stopProgram` went
+    out with the schema defaults (louvre 5, setpoint 22, fan auto) over a unit set to
+    louvre 7. A stop now carries `onOffStatus` alone, as the app sends it; a start
+    carries every free programme parameter at its `settings` value.
+    """
+
+    def _climate(self, settings_extra: dict, start_extra: dict, stop_extra=None):
+        entity, settings, start, stop, coord = _program_climate()
+        appliance = coord.data["ac-1"]["appliance"]
+        appliance.appliance_type = "AC"
+        settings.parameters.update(settings_extra)
+        start.parameters.update(start_extra)
+        stop.parameters.update(stop_extra or {})
+        return entity, settings, start, stop, appliance
+
+    async def test_a_mode_change_keeps_louvre_setpoint_and_fan(self) -> None:
+        entity, _, start, _, _ = self._climate(
+            {"windDirectionVertical": Param("7", values=["1", "2", "3", "4", "5", "6", "7", "8"])},
+            {
+                "windDirectionVertical": Param("5", values=["1", "2", "3", "4", "5", "6", "7", "8"]),
+                "tempSel": Param("22"),
+                "windSpeed": Param("5", values=["1", "2", "3", "5"]),
+            },
+        )
+        await entity.async_set_hvac_mode(HVACMode.HEAT)
+        self.assertEqual(
+            ("7", "26", "5"),
+            (start.sent["windDirectionVertical"], start.sent["tempSel"], start.sent["windSpeed"]),
+        )
+
+    async def test_a_power_on_resumes_the_last_mode(self) -> None:
+        entity, _, start, _, _ = self._climate(
+            {"machMode": Param("4", values=["0", "1", "2", "4", "6"])},
+            {"machMode": Param("0", values=["0", "1", "2", "4", "6"])},
+        )
+        await entity.async_turn_on()
+        self.assertEqual(("iot_simple_start", "4"), (start.sent["program"], start.sent["machMode"]))
+
+    async def test_onoffstatus_is_never_copied(self) -> None:
+        entity, _, start, _, _ = self._climate(
+            {"onOffStatus": Param("0")}, {"onOffStatus": Param("1", values=["0", "1"])}
+        )
+        await entity.async_turn_on()
+        self.assertEqual("1", start.sent["onOffStatus"])
+
+    async def test_a_start_never_turns_self_clean_on(self) -> None:
+        entity, _, start, _, _ = self._climate(
+            {"selfCleaningStatus": Param("1"), "selfCleaning56Status": Param("1")},
+            {"selfCleaningStatus": Param("1"), "selfCleaning56Status": Param("1")},
+        )
+        await entity.async_turn_on()
+        self.assertEqual(
+            ("0", "0"),
+            (start.sent["selfCleaningStatus"], start.sent["selfCleaning56Status"]),
+        )
+
+    # Values the programme refuses (louvre, off-grid setpoint, rule cascades) are
+    # decided by the real setters: tests/test_ac_program_settings.py.
+
+    async def test_fixed_and_ancillary_parameters_are_left_alone(self) -> None:
+        from custom_components.addhon.client.engine.parameter.fixed import HonParameterFixed
+
+        ancillary = Param("0", values=["0", "1"])
+        ancillary.group = "ancillaryParameters"
+        entity, _, start, _, _ = self._climate(
+            {"ecoMode": Param("1")},
+            {
+                "machMode": HonParameterFixed("machMode", {"fixedValue": "4"}, "parameters"),
+                "ecoMode": ancillary,
+            },
+        )
+        await entity.async_set_hvac_mode(HVACMode.HEAT)
+        self.assertEqual(("4", "0"), (start.sent["machMode"], start.sent["ecoMode"]))
+
+    async def test_a_power_off_sends_onoffstatus_alone(self) -> None:
+        entity, _, _, stop, _ = self._climate(
+            {"windDirectionVertical": Param("7")},
+            {},
+            {"windDirectionVertical": Param("5"), "tempSel": Param("22")},
+        )
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        self.assertEqual({"onOffStatus": "0"}, stop.sent)
+
+    async def test_a_power_off_mirrors_only_what_went_out(self) -> None:
+        entity, _, _, _, appliance = self._climate({}, {})
+        mirrored = []
+        appliance.sync_payload_to_params = mirrored.append
+        await entity.async_set_hvac_mode(HVACMode.OFF)
+        self.assertEqual([{"onOffStatus": "0"}], mirrored)
+
+    async def test_a_refused_power_off_is_command_rejected(self) -> None:
+        from custom_components.addhon.client.engine.exceptions import ApiError
+        from custom_components.addhon import ac_command
+
+        entity, _, _, stop, appliance = self._climate({}, {})
+
+        async def _refuse(params) -> None:
+            raise ApiError("Can't send command")
+
+        stop.send_exact = _refuse
+        with self.assertRaises(HomeAssistantError) as ctx:
+            await ac_command.async_send_ac_stop(FakeHass(), FakeClient(), appliance)
+        self.assertEqual("command_rejected", ctx.exception.translation_key)
 
 
 class AcClimateProgramWinsOverSettingsTest(unittest.IsolatedAsyncioTestCase):
@@ -1621,6 +1736,10 @@ class LoggedCommand(RecordingCommand):
         await super().send()
         self._log.append((self._name, dict(self.sent)))
 
+    async def send_exact(self, params) -> None:
+        await super().send_exact(params)
+        self._log.append((self._name, dict(self.sent)))
+
 
 class TrackedParam(Param):
     """Param recording every assignment in a shared list, to prove WHICH keys a
@@ -1884,9 +2003,10 @@ class AcClimateSetTemperatureHvacModeTest(unittest.IsolatedAsyncioTestCase):
     async def test_program_fan_only_starts_iot_fan_without_the_setpoint(self) -> None:
         entity, start, coord, log, writes = _program_climate_logged(on=False)
         await entity.async_set_temperature(temperature=24, hvac_mode=HVACMode.FAN_ONLY)
-        # Exactly async_set_hvac_mode's start: the programme's own tempSel, untouched.
+        # Exactly async_set_hvac_mode's start: the temperature asked is dropped and the
+        # unit's current setpoint goes, as on every start (issue #160).
         self.assertEqual(
-            [("startProgram", {"onOffStatus": "1", "program": "iot_fan", "tempSel": "25"})],
+            [("startProgram", {"onOffStatus": "1", "program": "iot_fan", "tempSel": "22"})],
             log,
         )
         self.assertEqual([], writes)
