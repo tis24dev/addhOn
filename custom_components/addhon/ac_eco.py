@@ -34,6 +34,11 @@ from .const import AC_MODE_MAP, AC_PROGRAM_MAP
 from .hon_commands import get_command
 
 ECO_MODE_PARAM = "ecoMode"
+# What Eco sets and turning it off gives back to the programme's own values rather
+# than to the unit's current ones (issue #160, owner's decision of 2026-12-17): the
+# app restores the programme's setpoint and the fan chosen before (@4538103,
+# @4539027); the louvres follow the rule, so they go back with it.
+ECO_VALUE_KEYS = ("tempSel", "windSpeed", "windDirectionHorizontal", "windDirectionVertical")
 ECO_ON = "1"
 ECO_OFF = "0"
 STARTPROGRAM_COMMAND = "startProgram"
