@@ -26,7 +26,8 @@ the notes were generated automatically carry a link to their diff instead of a s
   on. ECO mode turned on during a mode change or a power off undid it, and turned off just
   after being turned on left its louvre positions on the unit and ECO mode in the next
   starts. Each command now waits for the previous one to be answered and carries the
-  settings that one left. Starting a fridge program waits the same way.
+  settings that one left; ECO mode asked while the unit is being turned off is refused,
+  as it already is at a unit that is off. Fridge program starts wait for each other too.
 - **"Key beep" off also silences mode changes and power on and off**: on an air
   conditioner driven by programmes, a mode change, a power on or off and the ECO mode
   switch went out with the unit's own beep setting, so the unit beeped even with

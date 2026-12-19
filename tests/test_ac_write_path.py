@@ -1096,9 +1096,10 @@ class AcActionsKeepTheirOrderTest(unittest.IsolatedAsyncioTestCase):
     the previous action left, and an action asked later never goes out first.
     """
 
-    async def _run(self, *actions, settle: bool = True) -> tuple:
+    async def _run(self, *actions, settle: bool = True, cancel_first: bool = False) -> tuple:
         """Every action asked while the first awaits its answer; with `settle` off, all
-        at once. Returns the commands sent, the state shown and each action's outcome."""
+        at once; with `cancel_first`, the first is cancelled before the others are asked.
+        Returns the commands sent, the state shown and each action's outcome."""
         from custom_components.addhon import hon_commands, switch
         from custom_components.addhon.hon_client import _get_attributes
         from tests import test_ac_program_settings as engine
@@ -1121,6 +1122,8 @@ class AcActionsKeepTheirOrderTest(unittest.IsolatedAsyncioTestCase):
             sends.append(asyncio.ensure_future(action(unit, eco)))
             if settle:
                 await engine._settle()
+            if cancel_first and len(sends) == 1:
+                sends[0].cancel()
         await engine._settle()
         self.assertEqual(1, len(connection.posts))
         await engine._answer_until_done(answers, sends)
@@ -1169,6 +1172,50 @@ class AcActionsKeepTheirOrderTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual((["stopProgram"], ("0", "1")), (sent, shown))
         self.assertEqual("program_not_supported", outcomes[1].translation_key)
+
+    async def test_a_setpoint_asked_after_a_waiting_eco_goes_out_after_it(self) -> None:
+        sent, _, _ = await self._run(
+            lambda unit, eco: unit.async_set_hvac_mode(HVACMode.HEAT),
+            lambda unit, eco: eco.async_turn_on(),
+            lambda unit, eco: unit.async_set_temperature(temperature=24),
+        )
+        self.assertEqual(["IOT_HEAT", "IOT_HEAT", "settings"], sent)
+
+    async def test_eco_after_a_cancelled_power_off_leaves_the_unit_off(self) -> None:
+        # A script restarted while its power off was in flight: the send goes on.
+        sent, shown, outcomes = await self._run(
+            lambda unit, eco: unit.async_set_hvac_mode(HVACMode.OFF),
+            lambda unit, eco: eco.async_turn_on(),
+            cancel_first=True,
+        )
+        self.assertEqual((["stopProgram"], ("0", "1")), (sent, shown))
+        self.assertIsInstance(outcomes[0], asyncio.CancelledError)
+        self.assertEqual("program_not_supported", outcomes[1].translation_key)
+
+    async def test_a_mode_after_a_cancelled_power_off_starts_the_unit(self) -> None:
+        sent, shown, _ = await self._run(
+            lambda unit, eco: unit.async_set_hvac_mode(HVACMode.OFF),
+            lambda unit, eco: unit.async_set_temperature(
+                temperature=25, hvac_mode=HVACMode.COOL),
+            cancel_first=True,
+        )
+        self.assertEqual((["stopProgram", "IOT_COOL"], ("1", "1")), (sent, shown))
+
+    async def test_the_read_after_a_mode_and_setpoint_holds_nobody(self) -> None:
+        from custom_components.addhon import hon_commands
+
+        held = []
+
+        async def _set(unit, eco) -> None:
+            async def _refresh() -> None:
+                held.append(dict(hon_commands._ACTION_TURNS))
+
+            unit._async_request_command_refresh = _refresh
+            await unit.async_set_temperature(temperature=25, hvac_mode=HVACMode.OFF)
+
+        sent, _, _ = await self._run(_set)
+        self.assertEqual(["settings", "stopProgram"], sent)
+        self.assertEqual([{}], held)
 
     async def test_off_after_a_setpoint_takes_one_place_in_line(self) -> None:
         # The setpoint, then the power off, within one action: no wait on itself.

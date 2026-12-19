@@ -217,10 +217,13 @@ async def _settle() -> None:
 
 
 async def _answer_until_done(answers: list[asyncio.Event], sends: list[asyncio.Task]) -> None:
-    while not all(send.done() for send in sends):
+    for _ in range(50):  # bounded: an action waiting for itself fails, it does not hang
+        if all(send.done() for send in sends):
+            return
         await _settle()
         for answer in answers:
             answer.set()
+    raise AssertionError("a send never ended")
 
 
 def _stop() -> dict:

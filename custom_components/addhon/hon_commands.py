@@ -96,41 +96,65 @@ class _ActionTurn:
         self.lock = asyncio.Lock()
         self.owner: asyncio.Task | None = None
         self.users = 0
+        self.job: asyncio.Future | None = None
+
+    async def run(self, hass, send: Callable[[], None]) -> None:
+        """Run `send` in the executor. Cancelled here, it goes on as `job`."""
+        self.job = asyncio.ensure_future(hass.async_add_executor_job(send))
+        await asyncio.shield(self.job)
+
+    async def previous_answered(self) -> None:
+        """Wait for the send a cancelled action left running, whatever its outcome."""
+        if self.job is not None:
+            await asyncio.wait({self.job})
+            self.job = None
 
 
-# id(appliance) -> its line, kept only while an action holds or awaits it, as above.
+# id(appliance) -> its line, kept only while an action or its send uses it, as above.
 _ACTION_TURNS: dict[int, _ActionTurn] = {}
 
 
 @asynccontextmanager
-async def action_turn(appliance) -> AsyncIterator[None]:
+async def action_turn(appliance) -> AsyncIterator[_ActionTurn]:
     """Hold this appliance's place in line, in the order Home Assistant asked.
 
     For an action that picks its command from the current state (Eco's programme, a
     setpoint with a mode): the choice and the send are one step, so the state read is
     the one the previous action left and no later action goes out in between (PR #162
-    review). The senders take it too, and the task already holding it passes through.
+    review). The senders take it too, and the task already holding it passes through;
+    a task started inside the turn must not take it, it would wait for its parent.
 
-    `in_program_turn` stays underneath: an action cancelled here (a script restarted)
-    leaves its send running on the client's loop, where the next one must still wait.
+    An action cancelled while its send is in flight (a script restarted) leaves at once,
+    and the next one waits for that send before it reads anything.
     """
     key, task = id(appliance), asyncio.current_task()
     turn = _ACTION_TURNS.setdefault(key, _ActionTurn())
     if task is not None and turn.owner is task:
-        yield
+        yield turn
         return
-    turn.users += 1
-    try:
-        async with turn.lock:
-            turn.owner = task
-            try:
-                yield
-            finally:
-                turn.owner = None
-    finally:
+
+    def _leave(job: asyncio.Future | None = None) -> None:
+        if job is not None and not job.cancelled():
+            job.exception()  # nobody is left to raise it to
         turn.users -= 1
         if not turn.users:
             _ACTION_TURNS.pop(key, None)
+
+    turn.users += 1
+    try:
+        async with turn.lock:
+            await turn.previous_answered()
+            turn.owner = task
+            try:
+                yield turn
+            finally:
+                turn.owner = None
+                if turn.job is not None and not turn.job.done():
+                    # Cancelled: the line stays until the send is answered.
+                    turn.users += 1
+                    turn.job.add_done_callback(_leave)
+    finally:
+        _leave()
 
 
 def command_param(appliance, command_name: str, param_name: str):
@@ -267,8 +291,8 @@ async def async_send_command(
     parameters (the AC uses it to sanitize windDirection*). The requested values
     win anyway over whatever pre_send has set.
 
-    `in_turn`: wait for the programme sends of this appliance (`in_program_turn`), so the
-    group is read after the previous command's answer, not while it is in flight.
+    `in_turn`: go out in this appliance's line (`action_turn`), so the group is read
+    after the previous command's answer, not while it is in flight.
     """
     if not appliance or not client:
         raise HomeAssistantError(
@@ -315,4 +339,8 @@ async def async_send_command(
         send = in_program_turn(appliance)(_inner) if in_turn else _inner
         client.run_command_sync(send())
 
-    await hass.async_add_executor_job(_do_send)
+    if not in_turn:
+        await hass.async_add_executor_job(_do_send)
+        return
+    async with action_turn(appliance) as turn:
+        await turn.run(hass, _do_send)

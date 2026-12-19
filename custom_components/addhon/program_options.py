@@ -264,8 +264,8 @@ async def async_send_program(
         client.run_command_sync(_inner())
 
     try:
-        async with action_turn(appliance):
-            await hass.async_add_executor_job(_do)
+        async with action_turn(appliance) as turn:
+            await turn.run(hass, _do)
     except ApiError as error:
         # The REACHABLE refusal, translated here so every program sender answers it the
         # same way the sparse dispatcher already does (`async_dispatch_patch`).
