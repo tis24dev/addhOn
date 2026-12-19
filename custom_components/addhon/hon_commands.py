@@ -101,7 +101,11 @@ class _ActionTurn:
     async def run(self, hass, send: Callable[[], None]) -> None:
         """Run `send` in the executor. Cancelled here, it goes on as `job`."""
         self.job = asyncio.ensure_future(hass.async_add_executor_job(send))
-        await asyncio.shield(self.job)
+        # Read here, the error of a send whose action was cancelled is not logged as
+        # never retrieved; `shield` would log it too, from Python 3.14.
+        self.job.add_done_callback(lambda job: job.cancelled() or job.exception())
+        await asyncio.wait({self.job})
+        self.job.result()
 
     async def previous_answered(self) -> None:
         """Wait for the send a cancelled action left running, whatever its outcome."""
@@ -133,9 +137,7 @@ async def action_turn(appliance) -> AsyncIterator[_ActionTurn]:
         yield turn
         return
 
-    def _leave(job: asyncio.Future | None = None) -> None:
-        if job is not None and not job.cancelled():
-            job.exception()  # nobody is left to raise it to
+    def _leave(_job: asyncio.Future | None = None) -> None:
         turn.users -= 1
         if not turn.users:
             _ACTION_TURNS.pop(key, None)
