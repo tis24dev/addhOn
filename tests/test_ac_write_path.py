@@ -1037,11 +1037,12 @@ class AcModeAskedDuringASendTest(unittest.IsolatedAsyncioTestCase):
     async def _mode_and_setpoint_during(self, first: HVACMode, on: str, asked: HVACMode) -> tuple:
         """`climate.set_temperature` 25 with mode `asked` while `first` awaits its answer.
 
-        The entity reads the snapshot Home Assistant holds, built before `first` went
-        out, and each executor job ends with the send it runs, as in the real client.
+        The entity reads the snapshot Home Assistant holds, built before `first` went out.
         """
         from custom_components.addhon.hon_client import _get_attributes
         from tests.test_ac_program_settings import (
+            _answer_until_done,
+            _AwaitingHass,
             _hold_answers,
             _LoopClient,
             _settle,
@@ -1057,27 +1058,18 @@ class AcModeAskedDuringASendTest(unittest.IsolatedAsyncioTestCase):
         _shadow(appliance, onOffStatus=on, machMode="4", tempSel="22")
         answers, client = _hold_answers(appliance), _LoopClient()
 
-        class _AwaitingHass:
-            async def async_add_executor_job(self, func, *args):
-                before = len(client.tasks)
-                func(*args)
-                await asyncio.gather(*client.tasks[before:])
-
         uid = appliance.unique_id
         entity = climate.HaierClimateEntity(FakeCoordinator({uid: {
             "type": "AC", "name": "AC", "appliance": appliance,
             "attributes": _get_attributes(appliance), "settings": {},
         }}), uid, client)
-        entity.hass = _AwaitingHass()
+        entity.hass = _AwaitingHass(client)
         sends = [asyncio.ensure_future(
             entity.async_set_hvac_mode(first))]
         await _settle()
         sends.append(asyncio.ensure_future(
             entity.async_set_temperature(temperature=25, hvac_mode=asked)))
-        while not all(send.done() for send in sends):
-            await _settle()
-            for answer in answers:
-                answer.set()
+        await _answer_until_done(answers, sends)
         await asyncio.gather(*sends)
         return (
             [post["commandName"] for post in connection.posts],

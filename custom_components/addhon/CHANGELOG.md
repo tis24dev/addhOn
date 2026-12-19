@@ -23,10 +23,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **Air conditioner commands sent close together wait for each other**: a temperature,
   fan, louvre or switch change sent while a power on was still waiting for its answer
   could turn the unit off again, and one sent right after a power off could turn it back
-  on. Turning ECO mode off just after turning it on left the ECO louvre positions on the
-  unit and ECO mode in the next starts. Each command now waits for the previous one to
-  be answered and carries the settings that one left. Starting a fridge program waits
-  the same way.
+  on. ECO mode turned on during a mode change or a power off undid it, and turned off just
+  after being turned on left its louvre positions on the unit and ECO mode in the next
+  starts. Each command now waits for the previous one to be answered and carries the
+  settings that one left. Starting a fridge program waits the same way.
 - **"Key beep" off also silences mode changes and power on and off**: on an air
   conditioner driven by programmes, a mode change, a power on or off and the ECO mode
   switch went out with the unit's own beep setting, so the unit beeped even with

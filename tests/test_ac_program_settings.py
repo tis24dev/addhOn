@@ -15,13 +15,14 @@ import unittest
 from unittest import mock
 
 from tests.test_ac_eco import _appliance, _catalog
-from tests.test_wm_wd_energy_label import _Client, _Connection, _Hass
+from tests.test_wm_wd_energy_label import _Client, _Connection, _Coordinator, _Hass
 
 from custom_components.addhon import (  # noqa: E402
     ac_command,
     ac_eco,
     hon_commands,
     program_options,
+    switch,
 )
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
@@ -180,6 +181,20 @@ class _InlineHass:
         return func(*args)
 
 
+class _AwaitingHass:
+    """An executor job ends with the send it runs, as in the real client."""
+
+    data: dict = {}
+
+    def __init__(self, client: _LoopClient) -> None:
+        self._client = client
+
+    async def async_add_executor_job(self, func, *args):
+        before = len(self._client.tasks)
+        func(*args)
+        await asyncio.gather(*self._client.tasks[before:])
+
+
 def _hold_answers(appliance) -> list[asyncio.Event]:
     """Every POST goes out at once; its answer waits for the event appended here."""
     api = appliance.commands["startProgram"].api
@@ -199,6 +214,13 @@ def _hold_answers(appliance) -> list[asyncio.Event]:
 async def _settle() -> None:
     for _ in range(10):
         await asyncio.sleep(0)
+
+
+async def _answer_until_done(answers: list[asyncio.Event], sends: list[asyncio.Task]) -> None:
+    while not all(send.done() for send in sends):
+        await _settle()
+        for answer in answers:
+            answer.set()
 
 
 def _stop() -> dict:
@@ -322,6 +344,47 @@ class AcSendsTakeTurnsTest(unittest.IsolatedAsyncioTestCase):
         keys = ("onOffStatus", "machMode", "tempSel")
         self.assertEqual(("0", "1", "18"), tuple(str(sent[key]) for key in keys))
         self.assertEqual(("0", "1", "18"), _shown(appliance, *keys))
+
+    async def _eco_on_during(self, first: str) -> tuple:
+        """Eco turned on while `first` awaits its answer, on a unit running cool."""
+        from custom_components.addhon.hon_client import _get_attributes
+
+        connection = _Connection({**_catalog(), "stopProgram": _stop(), "settings": _settings()})
+        appliance = await _appliance(connection)
+        _shadow(appliance, onOffStatus="1", machMode="1", tempSel="22", windSpeed="5")
+        answers, client = _hold_answers(appliance), _LoopClient()
+        hass, uid = _AwaitingHass(client), appliance.unique_id
+        entity = switch.HonAcEcoModeSwitch(_Coordinator({uid: {
+            "type": "AC", "name": "AC", "appliance": appliance,
+            "attributes": _get_attributes(appliance), "settings": {},
+        }}), uid, client)
+        entity.hass = hass
+        sends = [asyncio.ensure_future(
+            ac_command.async_send_ac_stop(hass, client, appliance) if first == "off"
+            else program_options.async_send_program(
+                hass, client, appliance, first, ac_command.program_settings(appliance, first))
+        )]
+        await _settle()
+        sends.append(asyncio.ensure_future(entity.async_turn_on()))
+        await _answer_until_done(answers, sends)
+        outcome = await asyncio.gather(*sends, return_exceptions=True)
+        return (
+            [post.get("programName") or post["commandName"] for post in connection.posts],
+            _shown(appliance, "onOffStatus", "machMode"), outcome[1],
+        )
+
+    async def test_eco_asked_during_a_mode_change_keeps_the_new_mode(self) -> None:
+        posts, shown, outcome = await self._eco_on_during("iot_heat")
+        self.assertEqual(["PROGRAMS.AC.IOT_HEAT", "PROGRAMS.AC.IOT_HEAT"], posts)
+        self.assertEqual(("1", "4"), shown)
+        self.assertIsNone(outcome)
+
+    async def test_eco_asked_during_a_power_off_does_not_start_the_unit(self) -> None:
+        posts, shown, outcome = await self._eco_on_during("off")
+        self.assertEqual(["stopProgram"], posts)
+        self.assertEqual(("0", "1"), shown)
+        self.assertIsInstance(outcome, HomeAssistantError)
+        self.assertEqual("program_not_supported", outcome.translation_key)
 
     async def test_a_refused_send_gives_the_turn_to_the_next(self) -> None:
         appliance, connection = await _unit(
