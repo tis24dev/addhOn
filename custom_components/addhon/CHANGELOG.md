@@ -20,6 +20,12 @@ the notes were generated automatically carry a link to their diff instead of a s
   ECO mode still applies its own values on top, and turning it off gives the
   temperature, fan and louvres back to the programme's values, as the hOn app does.
   Power on now resumes the last mode instead of starting in auto.
+- **Air conditioner starts and power off sent close together no longer mix**: turning
+  ECO mode off while the command turning it on was still waiting for its answer left
+  the ECO louvre positions on the unit and ECO mode in the next starts, and a power off
+  answered late could show as off an air conditioner started after it. Each of these
+  commands now waits for the previous one to be answered, and a power on or mode change
+  carries the settings that one left. Starting a fridge program waits the same way.
 - **"Key beep" off also silences mode changes and power on and off**: on an air
   conditioner driven by programmes, a mode change, a power on or off and the ECO mode
   switch went out with the unit's own beep setting, so the unit beeped even with

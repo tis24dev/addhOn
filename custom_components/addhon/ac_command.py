@@ -22,7 +22,12 @@ from .client.engine.exceptions import ApiError
 from .client.engine.parameter.fixed import HonParameterFixed
 from .client.engine.parameter.program import HonParameterProgram
 from .const import AC_PROGRAM_SIMPLE_START, DOMAIN, PROGRAM_PARAM_NAMES
-from .hon_commands import async_send_command, command_param, get_command
+from .hon_commands import (
+    async_send_command,
+    command_param,
+    get_command,
+    in_program_turn,
+)
 from .param_rollback import restore_params, snapshot_params
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,8 +68,8 @@ class ProgramSettings(Mapping[str, str]):
     programme's schema value (Eco off: its setpoint, fan and louvres, as the app gives
     them back from `defaultCommandParameters`, apk2 decomp.txt @4538103), not at the
     category's live value, which after a restart holds the last start recovered from
-    the history (an Eco start's 26 included). `extra` goes on top and last, so a rule an `extra` key fires (the Eco
-    mode) still has the last word.
+    the history (an Eco start's 26 included). `extra` goes on top and last, so a rule
+    an `extra` key fires (the Eco mode) still has the last word.
 
     Read when walked, inside the send coroutine after the programme is applied, as
     `async_send_program` walks it: a key beep written in the same moment is the one
@@ -158,28 +163,28 @@ def _program_settings_now(
             if name == "machMode" and program_code != AC_PROGRAM_SIMPLE_START:
                 continue
             if name in keep:
-                schema = getattr(param, "schema_value", None)
-                if schema is None:
-                    continue
-                value = str(schema)
+                # No Eco start in flight narrows this category here: the sends of one
+                # appliance take turns (`in_program_turn`).
+                value = getattr(param, "schema_value", None)
             elif name in AC_SELF_CLEAN_PARAMS:
                 value = "0"
             else:
-                current = settings_param(appliance, name)
-                value = getattr(current, "value", None) if current is not None else None
-                if value is None or str(value) == "":
+                value = getattr(settings_param(appliance, name), "value", None)
+            if value is None or str(value) == "":
+                continue
+            value = str(value)
+            if not _try_value(param, value):
+                # A `keep` louvre goes at the programme's own position or not at all.
+                substitute = name in AC_WIND_DIR_PARAMS and name not in keep
+                safe = _safe_wind_value(name, param) if substitute else None
+                if safe is None or not _try_value(param, safe):
+                    _LOGGER.debug(
+                        "AC start: %s=%r not accepted by %s, programme value kept",
+                        name, value, program_code,
+                    )
                     continue
-                value = str(value)
-            if _try_value(param, value):
-                out[name] = value
-            elif name in AC_WIND_DIR_PARAMS and (safe := _safe_wind_value(name, param)) \
-                    and _try_value(param, safe):
-                out[name] = safe
-            else:
-                _LOGGER.debug(
-                    "AC start: %s=%r from settings not accepted by %s, programme value kept",
-                    name, value, program_code,
-                )
+                value = safe
+            out[name] = value
     finally:
         restore_params(params, snapshots)
     return out
@@ -218,7 +223,9 @@ async def async_send_ac_stop(hass, client, appliance) -> None:
     so a power off reset the louvre, setpoint and fan. The app sends
     `{onOffStatus: "0"}` and nothing else (apk2 decomp.txt @2209940 and @3937165).
     The key beep rides along as Home Assistant set it (issue #152), when the command
-    declares it. Only the keys sent are mirrored into the local state.
+    declares it. Only the keys sent are mirrored into the local state, in the send's own
+    turn, so a late answer cannot mark off a unit a newer start turned on (PR #162
+    review); `settings` is then realigned to that state, as after a start.
     """
     if not appliance or not client:
         raise HomeAssistantError(
@@ -227,6 +234,7 @@ async def async_send_ac_stop(hass, client, appliance) -> None:
         )
 
     def _do_send():
+        @in_program_turn(appliance)
         async def _inner():
             command = get_command(appliance, AC_STOP_COMMAND)
             if command is None:
@@ -234,9 +242,12 @@ async def async_send_ac_stop(hass, client, appliance) -> None:
             params = {"onOffStatus": "0", **_unsynced_now(appliance, AC_STOP_COMMAND)}
             _LOGGER.debug("AC stop: %s %s", AC_STOP_COMMAND, params)
             await command.send_exact(params)
-            mirror = getattr(appliance, "sync_payload_to_params", None)
-            if callable(mirror):
-                mirror(params)
+            for name, argument in (
+                ("sync_payload_to_params", params),
+                ("sync_params_to_command", "settings"),
+            ):
+                if callable(sync := getattr(appliance, name, None)):
+                    sync(argument)
 
         client.run_command_sync(_inner())
 

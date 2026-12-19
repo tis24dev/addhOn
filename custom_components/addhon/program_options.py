@@ -60,6 +60,7 @@ from .hon_commands import (
     SYNTHETIC_CATEGORY,
     get_command,
     get_commands,
+    in_program_turn,
     param_range,
     param_values,
 )
@@ -183,6 +184,9 @@ async def async_send_program(
     selected program's command for this send only: its parameters are put back as they
     were afterwards, sent or not, so the next start of that program carries none of them
     (the AC's Eco switch, `ac_eco.py`). A name the program does not declare is skipped.
+
+    Sends to one appliance go one at a time (`in_program_turn`): the values put back here
+    would otherwise be another start's, still in flight.
     """
     if not appliance or not client:
         raise HomeAssistantError(
@@ -191,6 +195,7 @@ async def async_send_program(
         )
 
     def _do():
+        @in_program_turn(appliance)
         async def _inner():
             commands = get_commands(appliance)
             command = commands.get(STARTPROGRAM_COMMAND)

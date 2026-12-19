@@ -10,12 +10,20 @@ shows up as the body sent or as the start aborted.
 """
 from __future__ import annotations
 
+import asyncio
 import unittest
+from unittest import mock
 
-from tests.test_ac_eco import _appliance
+from tests.test_ac_eco import _appliance, _catalog
 from tests.test_wm_wd_energy_label import _Client, _Connection, _Hass
 
-from custom_components.addhon import ac_command, program_options  # noqa: E402
+from custom_components.addhon import (  # noqa: E402
+    ac_command,
+    ac_eco,
+    hon_commands,
+    program_options,
+)
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
 _LOUVRE_V = [1, 2, 3, 4, 5, 6, 7, 8]
 
@@ -64,15 +72,21 @@ def _settings() -> dict:
     }}}
 
 
-async def _send(start: dict, program: str, settings_values: dict, extra=None):
+async def _unit(start: dict, program: str, settings_values: dict, **commands):
     connection = _Connection({
         "applianceModel": {"attributes": []},
         "startProgram": {f"PROGRAMS.AC.{program.upper()}": start},
         "settings": _settings(),
+        **commands,
     })
     appliance = await _appliance(connection)
     for key, value in settings_values.items():
         appliance.commands["settings"].parameters[key].value = value
+    return appliance, connection
+
+
+async def _send(start: dict, program: str, settings_values: dict, extra=None):
+    appliance, connection = await _unit(start, program, settings_values)
     await program_options.async_send_program(
         _Hass(), _Client(), appliance, program,
         ac_command.program_settings(appliance, program, extra=extra),
@@ -124,11 +138,24 @@ class AcProgramSettingsEngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(("6", "1"), (sent["machMode"], sent["windSpeed"]))
 
     async def test_the_trial_leaves_the_programme_as_it_was(self) -> None:
-        _, appliance = await _send(
+        # Walked on its own, without the sender, whose rollback would hide a leftover.
+        appliance, _ = await _unit(
             _start(mach_mode_free=False), "iot_heat", {"tempSel": "18", "windSpeed": "2"}
         )
         params = appliance.commands["startProgram"].parameters
-        self.assertEqual(("22", "5"), (str(params["tempSel"].value), params["windSpeed"].value))
+        before = {name: dict(vars(param)) for name, param in params.items()}
+        carried = dict(ac_command.program_settings(appliance, "iot_heat"))
+        self.assertEqual(("18", "2"), (carried["tempSel"], carried["windSpeed"]))
+        self.assertEqual(before, {name: dict(vars(param)) for name, param in params.items()})
+
+    async def test_a_kept_louvre_the_programme_refuses_has_no_substitute(self) -> None:
+        # Eco off gives back the programme's own position or none, never the safe one.
+        appliance, _ = await _unit(_start(mach_mode_free=False), "iot_heat", {})
+        appliance.commands["startProgram"].parameters["windDirectionVertical"].values = ["3"]
+        key = "windDirectionVertical"
+        self.assertNotIn(
+            key, dict(ac_command.program_settings(appliance, "iot_heat", keep=(key,))))
+        self.assertEqual("3", ac_command.program_settings(appliance, "iot_heat")[key])
 
     async def test_extra_goes_on_top(self) -> None:
         sent, _ = await _send(
@@ -136,3 +163,164 @@ class AcProgramSettingsEngineTest(unittest.IsolatedAsyncioTestCase):
             extra={"tempSel": "25"},
         )
         self.assertEqual("25", str(sent["tempSel"]))
+
+
+class _LoopClient:
+    """Runs each send as a task on the test's loop, as concurrent sends share the client's."""
+
+    def __init__(self) -> None:
+        self.tasks: list[asyncio.Task] = []
+
+    def run_command_sync(self, coro) -> None:
+        self.tasks.append(asyncio.ensure_future(coro))
+
+
+class _InlineHass:
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
+
+
+def _hold_answers(appliance) -> list[asyncio.Event]:
+    """Every POST goes out at once; its answer waits for the event appended here."""
+    api = appliance.commands["startProgram"].api
+    send, answers = api.send_command, []
+
+    async def _held(*args, **kwargs):
+        answers.append(asyncio.Event())
+        answer = answers[-1]
+        result = await send(*args, **kwargs)
+        await answer.wait()
+        return result
+
+    api.send_command = _held
+    return answers
+
+
+async def _settle() -> None:
+    for _ in range(10):
+        await asyncio.sleep(0)
+
+
+def _stop() -> dict:
+    return {"description": "", "protocolType": "", "parameters": {
+        "onOffStatus": {"typology": "fixed", "category": "command", "mandatory": 1,
+                        "fixedValue": "0"},
+        "echoStatus": _enum("0", [0, 1]),
+        "tempSel": _start(mach_mode_free=False)["parameters"]["tempSel"],
+        "windDirectionVertical": _enum("5", _LOUVRE_V),
+    }}
+
+
+def _shadow(appliance, **values: str) -> None:
+    from custom_components.addhon.client.engine.attributes import HonAttribute
+
+    appliance.attributes["parameters"] = {
+        key: HonAttribute({"parNewVal": value}) for key, value in values.items()
+    }
+    appliance.sync_params_to_command("settings")
+
+
+def _shown(appliance, *keys: str) -> tuple[str, ...]:
+    return tuple(str(appliance.attributes["parameters"][key]) for key in keys)
+
+
+class AcStopEngineTest(unittest.IsolatedAsyncioTestCase):
+    async def test_the_wire_carries_the_power_state_alone(self) -> None:
+        appliance, connection = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
+        self.assertEqual("stopProgram", connection.posts[0]["commandName"])
+        self.assertEqual({"onOffStatus": "0"}, connection.posts[0]["parameters"])
+
+
+class AcSendsTakeTurnsTest(unittest.IsolatedAsyncioTestCase):
+    """PR #162 review: two sends to one AC whose answers overlap."""
+
+    async def test_eco_off_sent_while_eco_on_awaits_its_answer(self) -> None:
+        connection = _Connection(_catalog())
+        appliance = await _appliance(connection)
+        answers, client = _hold_answers(appliance), _LoopClient()
+        category = appliance.commands["startProgram"].categories["iot_cool"]
+        for on in (True, False):
+            await program_options.async_send_program(
+                _InlineHass(), client, appliance, "iot_cool",
+                ac_command.program_settings(
+                    appliance, "iot_cool", extra=ac_eco.eco_overrides(category, on),
+                    keep=() if on else ac_eco.ECO_VALUE_KEYS,
+                ),
+            )
+        await _settle()
+        self.assertEqual(1, len(connection.posts))
+        answers[0].set()
+        await _settle()
+        answers[1].set()
+        await asyncio.gather(*client.tasks)
+
+        off = connection.posts[1]
+        self.assertEqual("0", off["ancillaryParameters"]["ecoMode"])
+        self.assertEqual(
+            ("22", "5", "0", "5"),
+            tuple(str(off["parameters"][key]) for key in ac_eco.ECO_VALUE_KEYS),
+        )
+        # Nothing of the Eco start stays behind for the next one.
+        self.assertEqual("0", str(category.parameters["ecoMode"].value))
+        self.assertIn("5", category.parameters["windDirectionVertical"].values)
+        self.assertEqual({}, hon_commands._PROGRAM_TURNS)
+
+    async def test_a_stop_does_not_mark_off_a_unit_started_after_it(self) -> None:
+        appliance, connection = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        _shadow(appliance, onOffStatus="1", machMode="1")
+        answers, client = _hold_answers(appliance), _LoopClient()
+        await ac_command.async_send_ac_stop(_InlineHass(), client, appliance)
+        await program_options.async_send_program(
+            _InlineHass(), client, appliance, "iot_heat",
+            ac_command.program_settings(appliance, "iot_heat"),
+        )
+        await _settle()
+        self.assertEqual(["stopProgram"], [post["commandName"] for post in connection.posts])
+        answers[0].set()
+        await _settle()
+        answers[1].set()
+        await asyncio.gather(*client.tasks)
+        self.assertEqual(("1", "4"), _shown(appliance, "onOffStatus", "machMode"))
+
+    async def test_a_refused_send_gives_the_turn_to_the_next(self) -> None:
+        appliance, connection = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        api = appliance.commands["startProgram"].api
+        send, api.send_command = api.send_command, mock.AsyncMock(return_value=False)
+        with self.assertRaises(HomeAssistantError):
+            await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
+        self.assertEqual({}, hon_commands._PROGRAM_TURNS)
+        api.send_command = send
+        await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
+        self.assertEqual(1, len(connection.posts))
+
+
+class AcSettingsFollowASendTest(unittest.IsolatedAsyncioTestCase):
+    """PR #162 review: the next start reads what the last one set, before any refresh."""
+
+    async def test_after_a_start(self) -> None:
+        appliance, _ = await _unit(_start(mach_mode_free=False), "iot_heat", {})
+        _shadow(appliance, onOffStatus="1", machMode="1", tempSel="18", windSpeed="2")
+        await program_options.async_send_program(
+            _Hass(), _Client(), appliance, "iot_heat",
+            ac_command.program_settings(appliance, "iot_heat", extra={"tempSel": "25"}),
+        )
+        held = appliance.commands["settings"].parameters
+        self.assertEqual(
+            ("4", "25", "2"),
+            tuple(str(held[key].value) for key in ("machMode", "tempSel", "windSpeed")),
+        )
+
+    async def test_after_a_stop(self) -> None:
+        appliance, _ = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        _shadow(appliance, onOffStatus="1", machMode="4", tempSel="18")
+        await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
+        held = appliance.commands["settings"].parameters
+        self.assertEqual(
+            ("0", "4", "18"),
+            tuple(str(held[key].value) for key in ("onOffStatus", "machMode", "tempSel")),
+        )

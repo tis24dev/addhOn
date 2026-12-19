@@ -17,7 +17,9 @@ everywhere (a missing parameter does not generate an entity).
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+import asyncio
+from collections.abc import Awaitable, Callable, Collection, Sequence
+from functools import wraps
 import logging
 
 from homeassistant.exceptions import HomeAssistantError
@@ -48,6 +50,40 @@ def get_commands(appliance) -> dict:
 def get_command(appliance, name: str):
     """Command `name`, or None."""
     return get_commands(appliance).get(name)
+
+
+# id(appliance) -> [lock, sends holding or awaiting it]. An entry lives only while a
+# send uses it, and that send holds the appliance, so the id cannot be reused meanwhile.
+_PROGRAM_TURNS: dict[int, list] = {}
+
+
+def in_program_turn(appliance) -> Callable:
+    """Decorate a send coroutine function: one at a time per appliance (PR #162 review).
+
+    A programme start writes its values on the live category, awaits the cloud and puts
+    them back. A second start entering during that await read the first one's values as
+    the category's own and put THOSE back last: Eco off sent the louvres Eco pins, and
+    the category kept `ecoMode` 1 for every later start. An AC stop answered after a
+    newer start marked the unit off. The wait runs on the client's loop, inside the
+    caller's own command watchdog, as the dispatcher's per-appliance lock does.
+    """
+    def decorate(send: Callable[[], Awaitable[None]]) -> Callable[[], Awaitable[None]]:
+        @wraps(send)
+        async def _in_turn() -> None:
+            key = id(appliance)
+            turn = _PROGRAM_TURNS.setdefault(key, [asyncio.Lock(), 0])
+            turn[1] += 1
+            try:
+                async with turn[0]:
+                    await send()
+            finally:
+                turn[1] -= 1
+                if not turn[1]:
+                    _PROGRAM_TURNS.pop(key, None)
+
+        return _in_turn
+
+    return decorate
 
 
 def command_param(appliance, command_name: str, param_name: str):

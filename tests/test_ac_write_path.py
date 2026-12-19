@@ -112,9 +112,14 @@ class RecordingCommand:
         self.sent = {k: p.value for k, p in self.parameters.items()}
 
     async def send_exact(self, params) -> None:
-        """The sparse send: only `params` go out (the AC power off, issue #160)."""
+        """What the caller asked to send (the AC power off, issue #160).
+
+        The double proves the caller's choice only; that the real command puts nothing
+        else on the wire is `test_ac_program_settings.AcStopEngineTest`.
+        """
         self.send_calls += 1
-        self.sent = dict(params)
+        self.sent = {key: params[key] for key in self.parameters if key in params}
+        assert self.sent == dict(params), "a key the command does not declare"
 
 
 class FailingCommand(RecordingCommand):
@@ -932,8 +937,12 @@ class AcProgramsKeepTheUnitSettingsTest(unittest.IsolatedAsyncioTestCase):
         return entity, settings, start, stop, appliance
 
     async def test_a_mode_change_keeps_louvre_setpoint_and_fan(self) -> None:
+        # Every settings value differs from the programme's own, so one left out shows.
         entity, _, start, _, _ = self._climate(
-            {"windDirectionVertical": Param("7", values=["1", "2", "3", "4", "5", "6", "7", "8"])},
+            {
+                "windDirectionVertical": Param("7", values=["1", "2", "3", "4", "5", "6", "7", "8"]),
+                "windSpeed": Param("2", values=["1", "2", "3", "5"]),
+            },
             {
                 "windDirectionVertical": Param("5", values=["1", "2", "3", "4", "5", "6", "7", "8"]),
                 "tempSel": Param("22"),
@@ -942,7 +951,7 @@ class AcProgramsKeepTheUnitSettingsTest(unittest.IsolatedAsyncioTestCase):
         )
         await entity.async_set_hvac_mode(HVACMode.HEAT)
         self.assertEqual(
-            ("7", "26", "5"),
+            ("7", "26", "2"),
             (start.sent["windDirectionVertical"], start.sent["tempSel"], start.sent["windSpeed"]),
         )
 

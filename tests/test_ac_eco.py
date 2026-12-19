@@ -245,7 +245,9 @@ class EcoSwitchEndToEndTest(unittest.IsolatedAsyncioTestCase):
 
     async def _switch_with_settings(self, values: dict):
         catalog = _catalog()
-        params = copy.deepcopy(_program("1")["parameters"])
+        cool = catalog["startProgram"]["PROGRAMS.AC.IOT_COOL"]["parameters"]
+        cool["screenDisplayStatus"] = _flag("1")
+        params = copy.deepcopy(cool)
         params["machMode"] = {"typology": "enum", "category": "command", "mandatory": 1,
                               "defaultValue": "0", "enumValues": [0, 1, 2, 4, 6]}
         catalog["settings"] = {"setParameters": {"description": "", "protocolType": "",
@@ -296,16 +298,18 @@ class EcoSwitchEndToEndTest(unittest.IsolatedAsyncioTestCase):
         # unit has is cleared by Eco itself, as the app does.
         entity, connection = await self._switch_with_settings(
             {"tempSel": "18", "windSpeed": "2", "windDirectionVertical": "6",
-             "silentSleepStatus": "1"})
+             "silentSleepStatus": "1", "screenDisplayStatus": "0"})
         await entity.async_turn_on()
         body = connection.posts[0]
-        self.assertEqual(
-            ("1", "26", "1", "4", "3", "0"),
-            (body["ancillaryParameters"]["ecoMode"], str(body["parameters"]["tempSel"]),
-             body["parameters"]["windSpeed"], body["parameters"]["windDirectionHorizontal"],
-             body["parameters"]["windDirectionVertical"],
-             body["parameters"]["silentSleepStatus"]),
-        )
+        expected = {
+            "ecoMode": "1", "tempSel": "26", "windSpeed": "1",
+            "windDirectionHorizontal": "4", "windDirectionVertical": "3",
+            "silentSleepStatus": "0",
+            # Eco leaves the display alone: the settings' 0, not the programme's 1.
+            "screenDisplayStatus": "0",
+        }
+        sent = {**body["ancillaryParameters"], **body["parameters"]}
+        self.assertEqual(expected, {key: str(sent[key]) for key in expected})
 
     async def test_heat_uses_the_heat_rule(self) -> None:
         connection = _Connection(_catalog())
