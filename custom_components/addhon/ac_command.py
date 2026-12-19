@@ -373,7 +373,12 @@ async def async_send_settings(hass, client, appliance, params: dict) -> None:
     anyway. Delegates to the generic sender (hon_commands.async_send_command),
     which handles command/parameter lookup, rollback and execution on the client's
     dedicated loop; the AC sanitization is plugged in as a pre_send hook.
+
+    In turn with the starts and the power off: the whole group goes out, `onOffStatus`
+    and `machMode` included where the model has them, so a temperature set while a start
+    was awaiting its answer switched the unit off again (PR #162 review).
     """
     await async_send_command(
-        hass, client, appliance, "settings", params, pre_send=sanitize_wind_direction
+        hass, client, appliance, "settings", params,
+        pre_send=sanitize_wind_direction, in_turn=True,
     )

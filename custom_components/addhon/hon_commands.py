@@ -64,8 +64,10 @@ def in_program_turn(appliance) -> Callable:
     them back. A second start entering during that await read the first one's values as
     the category's own and put THOSE back last: Eco off sent the louvres Eco pins, and
     the category kept `ecoMode` 1 for every later start. An AC stop answered after a
-    newer start marked the unit off. The wait runs on the client's loop, inside the
-    caller's own command watchdog, as the dispatcher's per-appliance lock does.
+    newer start marked the unit off; the AC `settings` group, sent whole, carried the
+    power state from before the start or the stop still in flight and undid it. The wait
+    runs on the client's loop, inside the caller's own command watchdog, as the
+    dispatcher's per-appliance lock does.
     """
     def decorate(send: Callable[[], Awaitable[None]]) -> Callable[[], Awaitable[None]]:
         @wraps(send)
@@ -84,6 +86,26 @@ def in_program_turn(appliance) -> Callable:
         return _in_turn
 
     return decorate
+
+
+async def async_wait_program_turn(hass, client, appliance) -> None:
+    """Return once no send of this appliance is awaiting its answer (PR #162 review).
+
+    For a caller that picks its command from the current state: read while a send is in
+    flight, that state is the one before it. Nothing is awaited when none is. A failed
+    wait is not an error here: the send that follows reports its own.
+    """
+    if id(appliance) not in _PROGRAM_TURNS:
+        return
+
+    @in_program_turn(appliance)
+    async def _idle() -> None:
+        return None
+
+    try:
+        await hass.async_add_executor_job(lambda: client.run_command_sync(_idle()))
+    except Exception as err:  # noqa: BLE001 - see the docstring
+        _LOGGER.debug("Wait for the previous command failed: %s", type(err).__name__)
 
 
 def command_param(appliance, command_name: str, param_name: str):
@@ -211,6 +233,7 @@ async def async_send_command(
     params: dict,
     *,
     pre_send: Callable[[dict], None] | None = None,
+    in_turn: bool = False,
 ) -> None:
     """Apply `params` (name->value) to command `command_name` and send it on
     the client's dedicated loop, with rollback if an assignment fails.
@@ -218,6 +241,9 @@ async def async_send_command(
     `pre_send(command_params)`: optional hook run BEFORE applying the requested
     parameters (the AC uses it to sanitize windDirection*). The requested values
     win anyway over whatever pre_send has set.
+
+    `in_turn`: wait for the programme sends of this appliance (`in_program_turn`), so the
+    group is read after the previous command's answer, not while it is in flight.
     """
     if not appliance or not client:
         raise HomeAssistantError(
@@ -261,6 +287,7 @@ async def async_send_command(
                 "Command %s: send completed (params=%s)", command_name, list(params)
             )
 
-        client.run_command_sync(_inner())
+        send = in_program_turn(appliance)(_inner) if in_turn else _inner
+        client.run_command_sync(send())
 
     await hass.async_add_executor_job(_do_send)

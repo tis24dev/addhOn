@@ -285,6 +285,44 @@ class AcSendsTakeTurnsTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*client.tasks)
         self.assertEqual(("1", "4"), _shown(appliance, "onOffStatus", "machMode"))
 
+    async def _setpoint_during(self, send_first, on: str) -> tuple:
+        """tempSel 18 asked while `send_first`'s answer is awaited, on a unit in mode 1."""
+        appliance, connection = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        _shadow(appliance, onOffStatus=on, machMode="1", tempSel="22")
+        answers, client = _hold_answers(appliance), _LoopClient()
+        await send_first(client, appliance)
+        await ac_command.async_send_settings(
+            _InlineHass(), client, appliance, {"tempSel": "18"})
+        await _settle()
+        self.assertEqual(1, len(connection.posts))
+        answers[0].set()
+        await _settle()
+        answers[1].set()
+        await asyncio.gather(*client.tasks)
+        return connection.posts[1]["parameters"], appliance
+
+    async def test_a_setpoint_asked_during_a_start_leaves_the_unit_on(self) -> None:
+        async def _heat(client, appliance) -> None:
+            await program_options.async_send_program(
+                _InlineHass(), client, appliance, "iot_heat",
+                ac_command.program_settings(appliance, "iot_heat"),
+            )
+
+        sent, appliance = await self._setpoint_during(_heat, on="0")
+        keys = ("onOffStatus", "machMode", "tempSel")
+        self.assertEqual(("1", "4", "18"), tuple(str(sent[key]) for key in keys))
+        self.assertEqual(("1", "4", "18"), _shown(appliance, *keys))
+
+    async def test_a_setpoint_asked_during_a_power_off_leaves_the_unit_off(self) -> None:
+        async def _off(client, appliance) -> None:
+            await ac_command.async_send_ac_stop(_InlineHass(), client, appliance)
+
+        sent, appliance = await self._setpoint_during(_off, on="1")
+        keys = ("onOffStatus", "machMode", "tempSel")
+        self.assertEqual(("0", "1", "18"), tuple(str(sent[key]) for key in keys))
+        self.assertEqual(("0", "1", "18"), _shown(appliance, *keys))
+
     async def test_a_refused_send_gives_the_turn_to_the_next(self) -> None:
         appliance, connection = await _unit(
             _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())

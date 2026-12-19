@@ -23,6 +23,7 @@ local ``RecordingCommand`` that also captures the sent payload.
 """
 from __future__ import annotations
 
+import asyncio
 import sys
 import types
 import unittest
@@ -1028,6 +1029,72 @@ class AcProgramsKeepTheUnitSettingsTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HomeAssistantError) as ctx:
             await ac_command.async_send_ac_stop(FakeHass(), FakeClient(), appliance)
         self.assertEqual("command_rejected", ctx.exception.translation_key)
+
+
+class AcModeAskedDuringASendTest(unittest.IsolatedAsyncioTestCase):
+    """PR #162 review: the mode asked is compared with the state the send in flight leaves."""
+
+    async def _mode_and_setpoint_during(self, first: HVACMode, on: str, asked: HVACMode) -> tuple:
+        """`climate.set_temperature` 25 with mode `asked` while `first` awaits its answer.
+
+        The entity reads the snapshot Home Assistant holds, built before `first` went
+        out, and each executor job ends with the send it runs, as in the real client.
+        """
+        from custom_components.addhon.hon_client import _get_attributes
+        from tests.test_ac_program_settings import (
+            _hold_answers,
+            _LoopClient,
+            _settle,
+            _shadow,
+            _shown,
+            _start,
+            _stop,
+            _unit,
+        )
+
+        appliance, connection = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        _shadow(appliance, onOffStatus=on, machMode="4", tempSel="22")
+        answers, client = _hold_answers(appliance), _LoopClient()
+
+        class _AwaitingHass:
+            async def async_add_executor_job(self, func, *args):
+                before = len(client.tasks)
+                func(*args)
+                await asyncio.gather(*client.tasks[before:])
+
+        uid = appliance.unique_id
+        entity = climate.HaierClimateEntity(FakeCoordinator({uid: {
+            "type": "AC", "name": "AC", "appliance": appliance,
+            "attributes": _get_attributes(appliance), "settings": {},
+        }}), uid, client)
+        entity.hass = _AwaitingHass()
+        sends = [asyncio.ensure_future(
+            entity.async_set_hvac_mode(first))]
+        await _settle()
+        sends.append(asyncio.ensure_future(
+            entity.async_set_temperature(temperature=25, hvac_mode=asked)))
+        while not all(send.done() for send in sends):
+            await _settle()
+            for answer in answers:
+                answer.set()
+        await asyncio.gather(*sends)
+        return (
+            [post["commandName"] for post in connection.posts],
+            _shown(appliance, "onOffStatus", "tempSel"),
+        )
+
+    async def test_a_mode_asked_during_a_power_off_starts_the_unit(self) -> None:
+        self.assertEqual(
+            (["stopProgram", "startProgram"], ("1", "25")),
+            await self._mode_and_setpoint_during(HVACMode.OFF, "1", HVACMode.HEAT),
+        )
+
+    async def test_off_asked_during_a_start_turns_the_unit_off(self) -> None:
+        self.assertEqual(
+            (["startProgram", "settings", "stopProgram"], ("0", "25")),
+            await self._mode_and_setpoint_during(HVACMode.HEAT, "0", HVACMode.OFF),
+        )
 
 
 class AcClimateProgramWinsOverSettingsTest(unittest.IsolatedAsyncioTestCase):
