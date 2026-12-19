@@ -50,7 +50,7 @@ from .ac_command import (
     settings_param,
     with_self_clean_off,
 )
-from .hon_commands import async_wait_program_turn, param_range, param_values
+from .hon_commands import action_turn, param_range, param_values
 from .program_options import async_send_program, startprogram_command
 
 _LOGGER = logging.getLogger(__name__)
@@ -559,6 +559,19 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
         return mode
 
     async def async_set_temperature(self, **kwargs) -> None:
+        """Send the target temperature, in this appliance's turn when a mode comes with it.
+
+        The mode asked is compared with the current one, which a start or a power off
+        still awaiting its answer is about to change: heat asked during a power off
+        from heat is a start, not a setpoint alone (PR #162 review).
+        """
+        if kwargs.get("hvac_mode") is None:
+            await self._async_set_temperature(**kwargs)
+            return
+        async with action_turn(self._appliance):
+            await self._async_set_temperature(**kwargs)
+
+    async def _async_set_temperature(self, **kwargs) -> None:
         """Send the target temperature, with the `hvac_mode` it may carry.
 
         Home Assistant passes the `hvac_mode` of `climate.set_temperature` here as a
@@ -592,11 +605,6 @@ class HaierClimateEntity(HonBaseEntity, ClimateEntity):
                 translation_domain=DOMAIN,
                 translation_key="appliance_or_client_unavailable",
             )
-        if hvac_mode is not None:
-            # The mode asked is compared with the current one, which a start or a power
-            # off still awaiting its answer is about to change: heat asked during a
-            # power off from heat is a start, not a setpoint alone.
-            await async_wait_program_turn(self.hass, client, appliance)
         current = self.hvac_mode
         if hvac_mode == HVACMode.FAN_ONLY:
             # Owner's decision of 2026-12-01: in fan mode the app disables the

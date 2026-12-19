@@ -23,6 +23,7 @@ from .client.engine.parameter.fixed import HonParameterFixed
 from .client.engine.parameter.program import HonParameterProgram
 from .const import AC_PROGRAM_SIMPLE_START, DOMAIN, PROGRAM_PARAM_NAMES
 from .hon_commands import (
+    action_turn,
     async_send_command,
     command_param,
     get_command,
@@ -252,7 +253,8 @@ async def async_send_ac_stop(hass, client, appliance) -> None:
         client.run_command_sync(_inner())
 
     try:
-        await hass.async_add_executor_job(_do_send)
+        async with action_turn(appliance):
+            await hass.async_add_executor_job(_do_send)
     except ApiError as error:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
@@ -378,7 +380,8 @@ async def async_send_settings(hass, client, appliance, params: dict) -> None:
     and `machMode` included where the model has them, so a temperature set while a start
     was awaiting its answer switched the unit off again (PR #162 review).
     """
-    await async_send_command(
-        hass, client, appliance, "settings", params,
-        pre_send=sanitize_wind_direction, in_turn=True,
-    )
+    async with action_turn(appliance):
+        await async_send_command(
+            hass, client, appliance, "settings", params,
+            pre_send=sanitize_wind_direction, in_turn=True,
+        )

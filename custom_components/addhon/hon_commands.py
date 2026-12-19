@@ -18,7 +18,8 @@ everywhere (a missing parameter does not generate an entity).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
+from contextlib import asynccontextmanager
 from functools import wraps
 import logging
 
@@ -88,24 +89,48 @@ def in_program_turn(appliance) -> Callable:
     return decorate
 
 
-async def async_wait_program_turn(hass, client, appliance) -> None:
-    """Return once no send of this appliance is awaiting its answer (PR #162 review).
+class _ActionTurn:
+    """The place in line of one appliance's actions, on Home Assistant's loop."""
 
-    For a caller that picks its command from the current state: read while a send is in
-    flight, that state is the one before it. Nothing is awaited when none is. A failed
-    wait is not an error here: the send that follows reports its own.
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.owner: asyncio.Task | None = None
+        self.users = 0
+
+
+# id(appliance) -> its line, kept only while an action holds or awaits it, as above.
+_ACTION_TURNS: dict[int, _ActionTurn] = {}
+
+
+@asynccontextmanager
+async def action_turn(appliance) -> AsyncIterator[None]:
+    """Hold this appliance's place in line, in the order Home Assistant asked.
+
+    For an action that picks its command from the current state (Eco's programme, a
+    setpoint with a mode): the choice and the send are one step, so the state read is
+    the one the previous action left and no later action goes out in between (PR #162
+    review). The senders take it too, and the task already holding it passes through.
+
+    `in_program_turn` stays underneath: an action cancelled here (a script restarted)
+    leaves its send running on the client's loop, where the next one must still wait.
     """
-    if id(appliance) not in _PROGRAM_TURNS:
+    key, task = id(appliance), asyncio.current_task()
+    turn = _ACTION_TURNS.setdefault(key, _ActionTurn())
+    if task is not None and turn.owner is task:
+        yield
         return
-
-    @in_program_turn(appliance)
-    async def _idle() -> None:
-        return None
-
+    turn.users += 1
     try:
-        await hass.async_add_executor_job(lambda: client.run_command_sync(_idle()))
-    except Exception as err:  # noqa: BLE001 - see the docstring
-        _LOGGER.debug("Wait for the previous command failed: %s", type(err).__name__)
+        async with turn.lock:
+            turn.owner = task
+            try:
+                yield
+            finally:
+                turn.owner = None
+    finally:
+        turn.users -= 1
+        if not turn.users:
+            _ACTION_TURNS.pop(key, None)
 
 
 def command_param(appliance, command_name: str, param_name: str):

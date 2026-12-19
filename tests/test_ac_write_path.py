@@ -1089,6 +1089,97 @@ class AcModeAskedDuringASendTest(unittest.IsolatedAsyncioTestCase):
         )
 
 
+class AcActionsKeepTheirOrderTest(unittest.IsolatedAsyncioTestCase):
+    """PR #162 review: an action picks its command in its own place in line.
+
+    Through the entities, the real engine and one client loop: the state read is the one
+    the previous action left, and an action asked later never goes out first.
+    """
+
+    async def _run(self, *actions, settle: bool = True) -> tuple:
+        """Every action asked while the first awaits its answer; with `settle` off, all
+        at once. Returns the commands sent, the state shown and each action's outcome."""
+        from custom_components.addhon import hon_commands, switch
+        from custom_components.addhon.hon_client import _get_attributes
+        from tests import test_ac_program_settings as engine
+
+        connection = engine._Connection({
+            **engine._catalog(), "stopProgram": engine._stop(), "settings": engine._settings()})
+        appliance = await engine._appliance(connection)
+        engine._shadow(appliance, onOffStatus="1", machMode="1", tempSel="22", windSpeed="5")
+        answers, client = engine._hold_answers(appliance), engine._LoopClient()
+        uid = appliance.unique_id
+        coordinator = FakeCoordinator({uid: {
+            "type": "AC", "name": "AC", "appliance": appliance,
+            "attributes": _get_attributes(appliance), "settings": {},
+        }})
+        unit = climate.HaierClimateEntity(coordinator, uid, client)
+        eco = switch.HonAcEcoModeSwitch(coordinator, uid, client)
+        unit.hass = eco.hass = engine._AwaitingHass(client)
+        sends = []
+        for action in actions:
+            sends.append(asyncio.ensure_future(action(unit, eco)))
+            if settle:
+                await engine._settle()
+        await engine._settle()
+        self.assertEqual(1, len(connection.posts))
+        await engine._answer_until_done(answers, sends)
+        outcomes = await asyncio.gather(*sends, return_exceptions=True)
+        self.assertEqual({}, hon_commands._ACTION_TURNS)
+        return (
+            [(post.get("programName") or post["commandName"]).rsplit(".", 1)[-1]
+             for post in connection.posts],
+            engine._shown(appliance, "onOffStatus", "machMode"),
+            outcomes,
+        )
+
+    async def test_a_power_off_asked_after_eco_goes_out_after_it(self) -> None:
+        sent, shown, _ = await self._run(
+            lambda unit, eco: unit.async_set_temperature(temperature=24),
+            lambda unit, eco: eco.async_turn_on(),
+            lambda unit, eco: unit.async_set_hvac_mode(HVACMode.OFF),
+        )
+        self.assertEqual(["settings", "IOT_COOL", "stopProgram"], sent)
+        self.assertEqual(("0", "1"), shown)
+
+    async def test_a_power_off_asked_after_a_mode_and_setpoint_goes_out_after_it(self) -> None:
+        sent, shown, _ = await self._run(
+            lambda unit, eco: unit.async_set_temperature(temperature=24),
+            lambda unit, eco: unit.async_set_temperature(
+                temperature=25, hvac_mode=HVACMode.HEAT),
+            lambda unit, eco: unit.async_set_hvac_mode(HVACMode.OFF),
+        )
+        self.assertEqual(["settings", "IOT_HEAT", "stopProgram"], sent)
+        self.assertEqual(("0", "4"), shown)
+
+    async def test_eco_asked_at_once_with_a_mode_change_follows_the_new_mode(self) -> None:
+        sent, shown, _ = await self._run(
+            lambda unit, eco: unit.async_set_hvac_mode(HVACMode.HEAT),
+            lambda unit, eco: eco.async_turn_on(),
+            settle=False,
+        )
+        self.assertEqual(["IOT_HEAT", "IOT_HEAT"], sent)
+        self.assertEqual(("1", "4"), shown)
+
+    async def test_eco_asked_at_once_with_a_power_off_leaves_the_unit_off(self) -> None:
+        sent, shown, outcomes = await self._run(
+            lambda unit, eco: unit.async_set_hvac_mode(HVACMode.OFF),
+            lambda unit, eco: eco.async_turn_on(),
+            settle=False,
+        )
+        self.assertEqual((["stopProgram"], ("0", "1")), (sent, shown))
+        self.assertEqual("program_not_supported", outcomes[1].translation_key)
+
+    async def test_off_after_a_setpoint_takes_one_place_in_line(self) -> None:
+        # The setpoint, then the power off, within one action: no wait on itself.
+        sent, shown, outcomes = await self._run(
+            lambda unit, eco: unit.async_set_temperature(
+                temperature=25, hvac_mode=HVACMode.OFF),
+        )
+        self.assertEqual((["settings", "stopProgram"], ("0", "1")), (sent, shown))
+        self.assertEqual([None], outcomes)
+
+
 class AcClimateProgramWinsOverSettingsTest(unittest.IsolatedAsyncioTestCase):
     """A model declaring BOTH surfaces must still drive power/mode via programs.
 

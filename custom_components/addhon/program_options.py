@@ -58,6 +58,7 @@ from .client.engine.exceptions import ApiError
 from .debug_utils import redact_id
 from .hon_commands import (
     SYNTHETIC_CATEGORY,
+    action_turn,
     get_command,
     get_commands,
     in_program_turn,
@@ -263,7 +264,8 @@ async def async_send_program(
         client.run_command_sync(_inner())
 
     try:
-        await hass.async_add_executor_job(_do)
+        async with action_turn(appliance):
+            await hass.async_add_executor_job(_do)
     except ApiError as error:
         # The REACHABLE refusal, translated here so every program sender answers it the
         # same way the sparse dispatcher already does (`async_dispatch_patch`).
