@@ -1755,21 +1755,35 @@ class HonAppliance:
             except Exception:  # noqa: BLE001 - the log must never cost the write
                 _LOGGER.debug("Cycle log failed", exc_info=True)
 
-    def sync_params_to_command(self, command_name: str) -> None:
+    def sync_params_to_command(
+        self, command_name: str, sent: Mapping[str, str | float] | None = None
+    ) -> None:
+        """Copy the shadow into `command_name`'s settings.
+
+        `sent`, the parameters of a command the cloud just accepted, stands in for a key
+        the shadow has no value for: `sync_payload_to_params` mirrors into the rows that
+        exist and creates none (PR #162 review).
+        """
         if not (command := self.commands.get(command_name)):
             return
+        sent = sent or {}
         unsynced = _SHADOW_UNSYNCED.get(self.appliance_type.upper(), frozenset())
         for key in command.setting_keys:
             if key in unsynced:
                 continue
-            if (
-                new := self.attributes.get("parameters", {}).get(key)
-            ) is None or new.value == "":
+            new = self.attributes.get("parameters", {}).get(key)
+            try:
+                value = "" if new is None else new.value
+            except TypeError:
+                # The cloud sent null: no value, as a missing row. Raised from here it
+                # failed a command already accepted, and every later read of the unit.
+                value = ""
+            if value == "" and (value := sent.get(key, "")) == "":
                 continue
             setting = command.settings.get(key)
             if setting is None:
                 continue
-            raw = str(new.value)
+            raw = str(value)
             try:
                 # Always assign as a STRING (range params included): the range
                 # setter runs str_to_float, which tries int() first, so a float

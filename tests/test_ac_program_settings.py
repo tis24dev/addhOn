@@ -11,6 +11,9 @@ shows up as the body sent or as the start aborted.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
+import threading
+import types
 import unittest
 from unittest import mock
 
@@ -157,6 +160,13 @@ class AcProgramSettingsEngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(
             key, dict(ac_command.program_settings(appliance, "iot_heat", keep=(key,))))
         self.assertEqual("3", ac_command.program_settings(appliance, "iot_heat")[key])
+
+    async def test_a_lookup_after_a_walk_reads_the_current_value(self) -> None:
+        appliance, _ = await _unit(_start(mach_mode_free=False), "iot_heat", {"tempSel": "18"})
+        carried = ac_command.program_settings(appliance, "iot_heat")
+        self.assertEqual("18", dict(carried)["tempSel"])
+        appliance.commands["settings"].parameters["tempSel"].value = "25"
+        self.assertEqual("25", carried["tempSel"])
 
     async def test_extra_goes_on_top(self) -> None:
         sent, _ = await _send(
@@ -397,9 +407,35 @@ class AcSendsTakeTurnsTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HomeAssistantError):
             await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
         self.assertEqual({}, hon_commands._PROGRAM_TURNS)
+        self.assertEqual({}, hon_commands._ACTION_TURNS)
         api.send_command = send
         await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
         self.assertEqual(1, len(connection.posts))
+        self.assertEqual({}, hon_commands._ACTION_TURNS)
+
+    async def test_an_action_cancelled_before_a_worker_takes_it_is_not_sent(self) -> None:
+        # One worker, busy: what Home Assistant's executor is when every thread is taken.
+        busy, sent = threading.Event(), []
+        loop, appliance = asyncio.get_running_loop(), object()
+        with concurrent.futures.ThreadPoolExecutor(1) as workers:
+            hass = types.SimpleNamespace(
+                async_add_executor_job=lambda job: loop.run_in_executor(workers, job))
+            workers.submit(busy.wait)
+
+            async def _action(name: str) -> None:
+                async with hon_commands.action_turn(appliance) as turn:
+                    await turn.run(hass, lambda: sent.append(name))
+
+            cancelled = asyncio.ensure_future(_action("cancelled"))
+            await _settle()
+            cancelled.cancel()
+            later = asyncio.ensure_future(_action("later"))
+            await _settle()
+            busy.set()
+            await asyncio.wait_for(later, 5)
+        self.assertTrue(cancelled.cancelled())
+        self.assertEqual(["later"], sent)
+        self.assertEqual({}, hon_commands._ACTION_TURNS)
 
 
 class AcSettingsFollowASendTest(unittest.IsolatedAsyncioTestCase):
@@ -416,6 +452,41 @@ class AcSettingsFollowASendTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             ("4", "25", "2"),
             tuple(str(held[key].value) for key in ("machMode", "tempSel", "windSpeed")),
+        )
+
+    async def test_a_power_state_the_cloud_never_reported(self) -> None:
+        # No `onOffStatus` row: a fan change must still carry the state just sent.
+        appliance, connection = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        _shadow(appliance, machMode="1")
+
+        async def _power_in_a_fan_change() -> str:
+            await ac_command.async_send_settings(
+                _Hass(), _Client(), appliance, {"windSpeed": "2"})
+            return str(connection.posts[-1]["parameters"]["onOffStatus"])
+
+        await program_options.async_send_program(
+            _Hass(), _Client(), appliance, "iot_heat",
+            ac_command.program_settings(appliance, "iot_heat"),
+        )
+        self.assertEqual("1", await _power_in_a_fan_change())
+        await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
+        self.assertEqual("0", await _power_in_a_fan_change())
+
+    async def test_a_null_from_the_cloud_does_not_fail_an_accepted_stop(self) -> None:
+        from custom_components.addhon.client.engine.attributes import HonAttribute
+
+        appliance, connection = await _unit(
+            _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())
+        _shadow(appliance, onOffStatus="1", machMode="4", tempSel="18")
+        appliance.attributes["parameters"]["windSpeed"] = HonAttribute({"parNewVal": None})
+        await ac_command.async_send_ac_stop(_Hass(), _Client(), appliance)
+        self.assertEqual(1, len(connection.posts))
+        held = appliance.commands["settings"].parameters
+        # The null keeps what the command held; the other rows are still read.
+        self.assertEqual(
+            ("0", "18", "5"),
+            tuple(str(held[key].value) for key in ("onOffStatus", "tempSel", "windSpeed")),
         )
 
     async def test_after_a_stop(self) -> None:

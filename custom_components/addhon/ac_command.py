@@ -74,7 +74,7 @@ class ProgramSettings(Mapping[str, str]):
 
     Read when walked, inside the send coroutine after the programme is applied, as
     `async_send_program` walks it: a key beep written in the same moment is the one
-    that goes out (review of PR #159). One walk reads ONE snapshot: the sender assigns
+    that goes out (review of PR #159). `items()` reads ONE snapshot: the sender assigns
     each value as it walks, and a rule an earlier value fires may narrow a later key,
     so a key read again afterwards could be gone (KeyError, review of #160).
     """
@@ -87,7 +87,6 @@ class ProgramSettings(Mapping[str, str]):
         self._program_code = program_code
         self._extra = dict(extra or {})
         self._keep = frozenset(keep)
-        self._walk: dict[str, str] | None = None
 
     def _current(self) -> dict[str, str]:
         base = _program_settings_now(
@@ -98,15 +97,13 @@ class ProgramSettings(Mapping[str, str]):
         return out
 
     def __getitem__(self, key: str) -> str:
-        snapshot = self._walk if self._walk is not None else self._current()
-        return snapshot[key]
+        return self._current()[key]
 
     def __iter__(self) -> Iterator[str]:
-        self._walk = self._current()
-        return iter(self._walk)
+        return iter(self._current())
 
     def items(self):  # type: ignore[override]
-        """Keys and values of one snapshot, read once."""
+        """Keys and values of one snapshot, read once: what the sender walks."""
         return self._current().items()
 
     def __len__(self) -> int:
@@ -164,8 +161,11 @@ def _program_settings_now(
             if name == "machMode" and program_code != AC_PROGRAM_SIMPLE_START:
                 continue
             if name in keep:
-                # No Eco start in flight narrows this category here: the sends of one
-                # appliance take turns (`in_program_turn`).
+                # The category is at the programme's own limits here, never at Eco's. No
+                # Eco start is in flight: the sends of one appliance take turns
+                # (`in_program_turn`). After a restart the history recovery writes the
+                # recorded `parameters` only, and `ecoMode` is an ancillary: 0 of the 18
+                # AC starts in our dumps carry it among them, 12 among the ancillaries.
                 value = getattr(param, "schema_value", None)
             elif name in AC_SELF_CLEAN_PARAMS:
                 value = "0"
@@ -175,7 +175,8 @@ def _program_settings_now(
                 continue
             value = str(value)
             if not _try_value(param, value):
-                # A `keep` louvre goes at the programme's own position or not at all.
+                # A `keep` louvre goes at the programme's own position or not at all:
+                # a substitute would be picked among the values left, Eco's if narrowed.
                 substitute = name in AC_WIND_DIR_PARAMS and name not in keep
                 safe = _safe_wind_value(name, param) if substitute else None
                 if safe is None or not _try_value(param, safe):
@@ -242,13 +243,17 @@ async def async_send_ac_stop(hass, client, appliance) -> None:
                 raise RuntimeError(f"Command '{AC_STOP_COMMAND}' not found on the device")
             params = {"onOffStatus": "0", **_unsynced_now(appliance, AC_STOP_COMMAND)}
             _LOGGER.debug("AC stop: %s %s", AC_STOP_COMMAND, params)
+            # The command's own ancillaries ride along, as in the app's stop: it
+            # replaces `parameters` alone and keeps `ancillaryParameters` (apk2
+            # decomp.txt @2209922-2209940). On the AC models seen they are the fixed
+            # `remoteActionable` and `remoteVisible`, no setting among them.
             await command.send_exact(params)
-            for name, argument in (
-                ("sync_payload_to_params", params),
-                ("sync_params_to_command", "settings"),
+            for name, arguments in (
+                ("sync_payload_to_params", (params,)),
+                ("sync_params_to_command", ("settings", params)),
             ):
                 if callable(sync := getattr(appliance, name, None)):
-                    sync(argument)
+                    sync(*arguments)
 
         client.run_command_sync(_inner())
 
