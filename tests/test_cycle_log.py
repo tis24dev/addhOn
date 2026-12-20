@@ -1000,10 +1000,9 @@ class EngineHooksTest(_Harness):
         self.assertEqual("end", read["edge"])
 
     def test_a_dirty_held_value_does_not_stop_the_poll(self) -> None:
-        # `parNewVal: null` or a number leaves a value whose str() raises
-        # (tests/test_engine_attributes.py): the read must still apply every row, and
-        # the next one must still replace it. (`machMode` is read by the washer's
-        # derivation, which takes a number but not a null: the null rides `stainType`.)
+        # `parNewVal` a number leaves a value whose str() raises, a null one without a
+        # value (tests/test_engine_attributes.py): the read must still apply every row,
+        # and the next one must still replace it.
         app = self._appliance([], _context(temp="40"))
         self.cloud.context = _context("1", temp="30")
         self.cloud.context["shadow"]["parameters"]["machMode"]["parNewVal"] = 2

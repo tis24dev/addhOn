@@ -489,6 +489,29 @@ class AcSettingsFollowASendTest(unittest.IsolatedAsyncioTestCase):
             tuple(str(held[key].value) for key in ("onOffStatus", "tempSel", "windSpeed")),
         )
 
+    async def test_a_null_from_the_cloud_fails_no_read_and_no_entity(self) -> None:
+        from custom_components.addhon.hon_client import _get_attributes
+
+        for key in ("machMode", "onOffStatus", "windSpeed", "tempSel"):
+            with self.subTest(key=key):
+                connection = _Connection({**_catalog(), "settings": _settings()})
+                appliance = await _appliance(connection)
+                rows = {"onOffStatus": "1", "machMode": "1", "tempSel": "21", "windSpeed": "2"}
+                _shadow(appliance, **rows)
+                context = {name: {"parNewVal": value} for name, value in rows.items()}
+                context[key] = {"parNewVal": None}
+                appliance.api.load_attributes = mock.AsyncMock(
+                    return_value={"shadow": {"parameters": context}})
+                self.assertTrue(await appliance.update(force=True))
+                uid = appliance.unique_id
+                entity = switch.HonAcEcoModeSwitch(_Coordinator({uid: {
+                    "type": "AC", "name": "AC", "appliance": appliance,
+                    "attributes": _get_attributes(appliance), "settings": {},
+                }}), uid, _Client())
+                self.assertFalse(entity.is_on)
+                # Its programme needs the power and the mode, not the other two.
+                self.assertEqual(key in ("windSpeed", "tempSel"), entity.available)
+
     async def test_after_a_stop(self) -> None:
         appliance, _ = await _unit(
             _start(mach_mode_free=False), "iot_heat", {}, stopProgram=_stop())

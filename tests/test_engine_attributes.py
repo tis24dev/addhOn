@@ -84,9 +84,13 @@ class NativeAttributeBehaviorTest(unittest.TestCase):
         a.update({"lastUpdate": "2024-02-02T00:00:00"})  # no parNewVal
         self.assertEqual(a._value, "")
 
-    def test_nonstring_none_raises(self) -> None:
-        with self.assertRaises(TypeError):
-            _ = NaAttr({"parNewVal": None}).value
+    def test_a_null_reads_as_no_value(self) -> None:
+        # It raised, and took the whole read or an accepted command with it (PR #162).
+        a = NaAttr({"parNewVal": None})
+        self.assertEqual(("", ""), (a.value, str(a)))
+        self.assertIsNone(a._value)  # the cycle log still tells it from an empty one
+        a.update({"parNewVal": "5"})
+        self.assertEqual(5, a.value)
 
     def test_fresh_lock_blocks_nonshield_update(self) -> None:
         a = NaAttr({"parNewVal": "0"})

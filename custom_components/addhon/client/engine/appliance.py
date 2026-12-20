@@ -1772,12 +1772,7 @@ class HonAppliance:
             if key in unsynced:
                 continue
             new = self.attributes.get("parameters", {}).get(key)
-            try:
-                value = "" if new is None else new.value
-            except TypeError:
-                # The cloud sent null: no value, as a missing row. Raised from here it
-                # failed a command already accepted, and every later read of the unit.
-                value = ""
+            value = "" if new is None else new.value
             if value == "" and (value := sent.get(key, "")) == "":
                 continue
             setting = command.settings.get(key)

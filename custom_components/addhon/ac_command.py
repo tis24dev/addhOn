@@ -164,8 +164,8 @@ def _program_settings_now(
                 # The category is at the programme's own limits here, never at Eco's. No
                 # Eco start is in flight: the sends of one appliance take turns
                 # (`in_program_turn`). After a restart the history recovery writes the
-                # recorded `parameters` only, and `ecoMode` is an ancillary: 0 of the 18
-                # AC starts in our dumps carry it among them, 12 among the ancillaries.
+                # recorded `parameters` only, and `ecoMode` is an ancillary: no AC start
+                # recorded in our dumps carries it among them.
                 value = getattr(param, "schema_value", None)
             elif name in AC_SELF_CLEAN_PARAMS:
                 value = "0"
