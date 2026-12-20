@@ -17,8 +17,12 @@ everywhere (a missing parameter does not generate an entity).
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
+from contextlib import asynccontextmanager
+from functools import wraps
 import logging
+import threading
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -48,6 +52,126 @@ def get_commands(appliance) -> dict:
 def get_command(appliance, name: str):
     """Command `name`, or None."""
     return get_commands(appliance).get(name)
+
+
+# id(appliance) -> [lock, sends holding or awaiting it]. An entry lives only while a
+# send uses it, and that send holds the appliance, so the id cannot be reused meanwhile.
+_PROGRAM_TURNS: dict[int, list] = {}
+
+
+def in_program_turn(appliance) -> Callable:
+    """Decorate a send coroutine function: one at a time per appliance (PR #162 review).
+
+    A programme start writes its values on the live category, awaits the cloud and puts
+    them back. A second start entering during that await read the first one's values as
+    the category's own and put THOSE back last: Eco off sent the louvres Eco pins, and
+    the category kept `ecoMode` 1 for every later start. An AC stop answered after a
+    newer start marked the unit off; the AC `settings` group, sent whole, carried the
+    power state from before the start or the stop still in flight and undid it. The wait
+    runs on the client's loop, inside the caller's own command watchdog, as the
+    dispatcher's per-appliance lock does.
+    """
+    def decorate(send: Callable[[], Awaitable[None]]) -> Callable[[], Awaitable[None]]:
+        @wraps(send)
+        async def _in_turn() -> None:
+            key = id(appliance)
+            turn = _PROGRAM_TURNS.setdefault(key, [asyncio.Lock(), 0])
+            turn[1] += 1
+            try:
+                async with turn[0]:
+                    await send()
+            finally:
+                turn[1] -= 1
+                if not turn[1]:
+                    _PROGRAM_TURNS.pop(key, None)
+
+        return _in_turn
+
+    return decorate
+
+
+class _ActionTurn:
+    """The place in line of one appliance's actions, on Home Assistant's loop."""
+
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.owner: asyncio.Task | None = None
+        self.users = 0
+        self.job: asyncio.Future | None = None
+
+    async def run(self, hass, send: Callable[[], None]) -> None:
+        """Run `send` in the executor. Cancelled once it started, it goes on as `job`.
+
+        Cancelled before a worker took it, it is never sent, as a plain executor job:
+        the worker and the cancellation both reach for `claim`, and only the first has it.
+        """
+        claim = threading.Lock()
+
+        def _send_if_first() -> None:
+            if claim.acquire(blocking=False):
+                send()
+
+        self.job = asyncio.ensure_future(hass.async_add_executor_job(_send_if_first))
+        # Read here, the error of a send whose action was cancelled is not logged as
+        # never retrieved; `shield` would log it too, from Python 3.14.
+        self.job.add_done_callback(lambda job: job.cancelled() or job.exception())
+        try:
+            await asyncio.wait({self.job})
+        except asyncio.CancelledError:
+            claim.acquire(blocking=False)
+            raise
+        self.job.result()
+
+    async def previous_answered(self) -> None:
+        """Wait for the send a cancelled action left running, whatever its outcome."""
+        if self.job is not None:
+            await asyncio.wait({self.job})
+            self.job = None
+
+
+# id(appliance) -> its line, kept only while an action or its send uses it, as above.
+_ACTION_TURNS: dict[int, _ActionTurn] = {}
+
+
+@asynccontextmanager
+async def action_turn(appliance) -> AsyncIterator[_ActionTurn]:
+    """Hold this appliance's place in line, in the order Home Assistant asked.
+
+    For an action that picks its command from the current state (Eco's programme, a
+    setpoint with a mode): the choice and the send are one step, so the state read is
+    the one the previous action left and no later action goes out in between (PR #162
+    review). The senders take it too, and the task already holding it passes through;
+    a task started inside the turn must not take it, it would wait for its parent.
+
+    An action cancelled while its send is in flight (a script restarted) leaves at once,
+    and the next one waits for that send before it reads anything.
+    """
+    key, task = id(appliance), asyncio.current_task()
+    turn = _ACTION_TURNS.setdefault(key, _ActionTurn())
+    if task is not None and turn.owner is task:
+        yield turn
+        return
+
+    def _leave(_job: asyncio.Future | None = None) -> None:
+        turn.users -= 1
+        if not turn.users:
+            _ACTION_TURNS.pop(key, None)
+
+    turn.users += 1
+    try:
+        async with turn.lock:
+            await turn.previous_answered()
+            turn.owner = task
+            try:
+                yield turn
+            finally:
+                turn.owner = None
+                if turn.job is not None and not turn.job.done():
+                    # Cancelled: the line stays until the send is answered.
+                    turn.users += 1
+                    turn.job.add_done_callback(_leave)
+    finally:
+        _leave()
 
 
 def command_param(appliance, command_name: str, param_name: str):
@@ -175,6 +299,7 @@ async def async_send_command(
     params: dict,
     *,
     pre_send: Callable[[dict], None] | None = None,
+    in_turn: bool = False,
 ) -> None:
     """Apply `params` (name->value) to command `command_name` and send it on
     the client's dedicated loop, with rollback if an assignment fails.
@@ -182,6 +307,9 @@ async def async_send_command(
     `pre_send(command_params)`: optional hook run BEFORE applying the requested
     parameters (the AC uses it to sanitize windDirection*). The requested values
     win anyway over whatever pre_send has set.
+
+    `in_turn`: go out in this appliance's line (`action_turn`), so the group is read
+    after the previous command's answer, not while it is in flight.
     """
     if not appliance or not client:
         raise HomeAssistantError(
@@ -225,6 +353,11 @@ async def async_send_command(
                 "Command %s: send completed (params=%s)", command_name, list(params)
             )
 
-        client.run_command_sync(_inner())
+        send = in_program_turn(appliance)(_inner) if in_turn else _inner
+        client.run_command_sync(send())
 
-    await hass.async_add_executor_job(_do_send)
+    if not in_turn:
+        await hass.async_add_executor_job(_do_send)
+        return
+    async with action_turn(appliance) as turn:
+        await turn.run(hass, _do_send)

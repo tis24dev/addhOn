@@ -12,13 +12,29 @@ Centralizing this here avoids divergences between climate.py and switch.py.
 """
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 import logging
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .client.engine.appliance import shadow_unsynced_keys
-from .hon_commands import async_send_command, command_param
+from .client.engine.exceptions import ApiError
+from .client.engine.parameter.fixed import HonParameterFixed
+from .client.engine.parameter.program import HonParameterProgram
+from .const import AC_PROGRAM_SIMPLE_START, DOMAIN, PROGRAM_PARAM_NAMES
+from .hon_commands import (
+    action_turn,
+    async_send_command,
+    command_param,
+    get_command,
+    in_program_turn,
+)
+from .param_rollback import restore_params, snapshot_params
 
 _LOGGER = logging.getLogger(__name__)
+
+AC_START_COMMAND = "startProgram"
+AC_STOP_COMMAND = "stopProgram"
 
 # Wind-direction parameters that may be 0 (device off): to be sanitized.
 AC_WIND_DIR_PARAMS = ("windDirectionVertical", "windDirectionHorizontal")
@@ -37,31 +53,58 @@ def settings_param(appliance, name):
     return None
 
 
-class UnsyncedSettings(Mapping[str, str]):
-    """`unsynced_settings` read each time it is walked, with `extra` on top.
+class ProgramSettings(Mapping[str, str]):
+    """What an AC `startProgram` carries over its programme's own values (issue #160).
 
-    The senders walk their parameters inside the send coroutine, on the client's own
-    loop, right before applying them. Read there, a key beep written by the switch
-    in the same moment (a scene setting it with the mode) is the value that goes out,
-    not the one Home Assistant held when the mode change was asked (review of PR #159).
+    Every programme parameter the programme leaves free (not fixed, not an ancillary,
+    not the programme selector) takes the value of the same key in `settings`: the
+    unit's current state, synced from the shadow, plus the key beep Home Assistant
+    wrote (issue #152). Before, a start went out with the schema defaults: louvre 5,
+    setpoint 22, fan auto, whatever the unit was set to. A value the programme
+    refuses is left out, except a louvre, which takes the safe value the `settings`
+    path uses (`sanitize_wind_direction`). `onOffStatus` is never copied and the
+    self-clean flags go as "0"; `machMode` is copied on `iot_simple_start` only, the
+    power on resuming the last mode, since on a mode's programme the mode is the
+    programme (owner's decisions of 2026-12-17). `keep` names keys sent at the
+    programme's schema value (Eco off: its setpoint, fan and louvres, as the app gives
+    them back from `defaultCommandParameters`, apk2 decomp.txt @4538103), not at the
+    category's live value, which after a restart holds the last start recovered from
+    the history (an Eco start's 26 included). `extra` goes on top and last, so a rule
+    an `extra` key fires (the Eco mode) still has the last word.
+
+    Read when walked, inside the send coroutine after the programme is applied, as
+    `async_send_program` walks it: a key beep written in the same moment is the one
+    that goes out (review of PR #159). `items()` reads ONE snapshot: the sender assigns
+    each value as it walks, and a rule an earlier value fires may narrow a later key,
+    so a key read again afterwards could be gone (KeyError, review of #160).
     """
 
     def __init__(
-        self, appliance, command_name: str | None = None,
-        extra: Mapping[str, str] | None = None,
+        self, appliance, program_code: str | None,
+        extra: Mapping[str, str] | None = None, keep: Collection[str] = (),
     ) -> None:
         self._appliance = appliance
-        self._command_name = command_name
+        self._program_code = program_code
         self._extra = dict(extra or {})
+        self._keep = frozenset(keep)
 
     def _current(self) -> dict[str, str]:
-        return {**_unsynced_now(self._appliance, self._command_name), **self._extra}
+        base = _program_settings_now(
+            self._appliance, self._program_code, self._keep, frozenset(self._extra)
+        )
+        out = {key: value for key, value in base.items() if key not in self._extra}
+        out.update(self._extra)
+        return out
 
     def __getitem__(self, key: str) -> str:
         return self._current()[key]
 
     def __iter__(self) -> Iterator[str]:
         return iter(self._current())
+
+    def items(self):  # type: ignore[override]
+        """Keys and values of one snapshot, read once: what the sender walks."""
+        return self._current().items()
 
     def __len__(self) -> int:
         return len(self._current())
@@ -70,22 +113,158 @@ class UnsyncedSettings(Mapping[str, str]):
         return repr(self._current())
 
 
-def unsynced_settings(
-    appliance, command_name: str | None = None, extra: Mapping[str, str] | None = None,
-) -> UnsyncedSettings:
-    """The `settings` value of each key the shadow never follows, for another command.
+def program_settings(
+    appliance, program_code: str | None, extra: Mapping[str, str] | None = None,
+    keep: Collection[str] = (),
+) -> ProgramSettings:
+    """The `settings` values an AC programme start carries, `extra` on top (`ProgramSettings`)."""
+    return ProgramSettings(appliance, program_code, extra, keep)
 
-    Issue #152: the AC `echoStatus` (the key beep) is kept in `settings`, where Home
-    Assistant writes it, while `startProgram` and `stopProgram` declare it too, mandatory
-    with default 0, so a mode change, a power on or off went out with the unit beeping
-    again. Those sends carry the `settings` value instead: Home Assistant's last write,
-    or the default when it never wrote one, so nothing changes for whoever never did.
-    With `command_name`, only the keys that command declares (a send through
-    `async_send_command` refuses the others); `async_send_program` skips them itself.
-    `extra` goes on top (the setpoint of a start, the eco values). The value is read
-    when the sender walks it, not here (`UnsyncedSettings`).
+
+# Never copied from `settings` into a start: the programme turns the unit on.
+_NEVER_CARRIED = frozenset({"onOffStatus", *PROGRAM_PARAM_NAMES})
+
+
+def _program_parameters(appliance, program_code: str | None) -> Mapping:
+    """The parameters of `program_code`'s `startProgram` category, else the active one's."""
+    command = get_command(appliance, AC_START_COMMAND)
+    if command is None:
+        return {}
+    categories = getattr(command, "categories", None)
+    if program_code and isinstance(categories, Mapping):
+        command = categories.get(program_code, command)
+    params = getattr(command, "parameters", None)
+    return params if isinstance(params, Mapping) else {}
+
+
+def _program_settings_now(
+    appliance, program_code: str | None, keep: Collection[str] = (),
+    skip: Collection[str] = (),
+) -> dict[str, str]:
+    """The values a start carries, each one tried on the programme's own setter.
+
+    Tried in the order the sender assigns them, then every parameter is put back: a
+    rule an earlier value fires can narrow a later key, and a value the setter
+    refuses there would abort the whole start (review of #160). A refused value is
+    left out, a refused louvre takes the safe value, as the docstring of
+    `ProgramSettings` says. `skip` (the `extra` keys, sent last) is not tried here.
     """
-    return UnsyncedSettings(appliance, command_name, extra)
+    params = _program_parameters(appliance, program_code)
+    if not isinstance(params, dict):
+        return {}
+    out: dict[str, str] = {}
+    snapshots = snapshot_params(params)
+    try:
+        for name, param in list(params.items()):
+            if name in _NEVER_CARRIED or name in skip or not _free_parameter(param):
+                continue
+            if name == "machMode" and program_code != AC_PROGRAM_SIMPLE_START:
+                continue
+            if name in keep:
+                # The category is at the programme's own limits here, never at Eco's. No
+                # Eco start is in flight: the sends of one appliance take turns
+                # (`in_program_turn`). After a restart the history recovery writes the
+                # recorded `parameters` only, and `ecoMode` is an ancillary: no AC start
+                # recorded in our dumps carries it among them.
+                value = getattr(param, "schema_value", None)
+            elif name in AC_SELF_CLEAN_PARAMS:
+                value = "0"
+            else:
+                value = getattr(settings_param(appliance, name), "value", None)
+            if value is None or str(value) == "":
+                continue
+            value = str(value)
+            if not _try_value(param, value):
+                # A `keep` louvre goes at the programme's own position or not at all:
+                # a substitute would be picked among the values left, Eco's if narrowed.
+                substitute = name in AC_WIND_DIR_PARAMS and name not in keep
+                safe = _safe_wind_value(name, param) if substitute else None
+                if safe is None or not _try_value(param, safe):
+                    _LOGGER.debug(
+                        "AC start: %s=%r not accepted by %s, programme value kept",
+                        name, value, program_code,
+                    )
+                    continue
+                value = safe
+            out[name] = value
+    finally:
+        restore_params(params, snapshots)
+    return out
+
+
+def _free_parameter(param) -> bool:
+    """True for a programme parameter a start may set: not fixed, not an ancillary."""
+    if isinstance(param, (HonParameterFixed, HonParameterProgram)):
+        return False
+    return getattr(param, "group", "parameters") != "ancillaryParameters"
+
+
+def _try_value(param, value: str) -> bool:
+    """True when `param`'s own setter takes `value` (the caller puts it back)."""
+    try:
+        param.value = value
+    except ValueError:
+        return False
+    return True
+
+
+def _safe_wind_value(name: str, param) -> str | None:
+    """The louvre value `sanitize_wind_direction` would choose among `param`'s values."""
+    allowed = param_allowed_values(param)
+    if not allowed:
+        return None
+    if name == AC_SWING_V_PARAM:
+        return fixed_vertical_value(allowed)
+    return next((v for v in allowed if v != "0"), allowed[0])
+
+
+async def async_send_ac_stop(hass, client, appliance) -> None:
+    """Power the AC off as the app does: `stopProgram` with `onOffStatus` "0" alone.
+
+    Issue #160: the full command carried all 43 parameters at their schema defaults,
+    so a power off reset the louvre, setpoint and fan. The app sends
+    `{onOffStatus: "0"}` and nothing else (apk2 decomp.txt @2209940 and @3937165).
+    The key beep rides along as Home Assistant set it (issue #152), when the command
+    declares it. Only the keys sent are mirrored into the local state, in the send's own
+    turn, so a late answer cannot mark off a unit a newer start turned on (PR #162
+    review); `settings` is then realigned to that state, as after a start.
+    """
+    if not appliance or not client:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="appliance_or_client_unavailable",
+        )
+
+    def _do_send():
+        @in_program_turn(appliance)
+        async def _inner():
+            command = get_command(appliance, AC_STOP_COMMAND)
+            if command is None:
+                raise RuntimeError(f"Command '{AC_STOP_COMMAND}' not found on the device")
+            params = {"onOffStatus": "0", **_unsynced_now(appliance, AC_STOP_COMMAND)}
+            _LOGGER.debug("AC stop: %s %s", AC_STOP_COMMAND, params)
+            # The command's own ancillaries ride along, as in the app's stop: it
+            # replaces `parameters` alone and keeps `ancillaryParameters` (apk2
+            # decomp.txt @2209922-2209940). On the AC models seen they are the fixed
+            # `remoteActionable` and `remoteVisible`, no setting among them.
+            await command.send_exact(params)
+            for name, arguments in (
+                ("sync_payload_to_params", (params,)),
+                ("sync_params_to_command", ("settings", params)),
+            ):
+                if callable(sync := getattr(appliance, name, None)):
+                    sync(*arguments)
+
+        client.run_command_sync(_inner())
+
+    try:
+        async with action_turn(appliance) as turn:
+            await turn.run(hass, _do_send)
+    except ApiError as error:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_rejected",
+        ) from error
 
 
 def _unsynced_now(appliance, command_name: str | None) -> dict[str, str]:
@@ -201,7 +380,12 @@ async def async_send_settings(hass, client, appliance, params: dict) -> None:
     anyway. Delegates to the generic sender (hon_commands.async_send_command),
     which handles command/parameter lookup, rollback and execution on the client's
     dedicated loop; the AC sanitization is plugged in as a pre_send hook.
+
+    In turn with the starts and the power off: the whole group goes out, `onOffStatus`
+    and `machMode` included where the model has them, so a temperature set while a start
+    was awaiting its answer switched the unit off again (PR #162 review).
     """
     await async_send_command(
-        hass, client, appliance, "settings", params, pre_send=sanitize_wind_direction
+        hass, client, appliance, "settings", params,
+        pre_send=sanitize_wind_direction, in_turn=True,
     )

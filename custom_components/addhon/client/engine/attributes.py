@@ -43,7 +43,14 @@ class HonAttribute:
 
     @property
     def value(self) -> float | str:
-        """Attribute value (numeric if convertible, otherwise a string)."""
+        """Attribute value (numeric if convertible, otherwise a string).
+
+        A null from the cloud reads as "", no value, as a row without `parNewVal`: it
+        raised here, so it failed the read of the whole appliance, a command already
+        accepted or the entity showing it (PR #162 review). `_value` keeps the null.
+        """
+        if self._value is None:
+            return ""
         try:
             return str_to_float(self._value)
         except ValueError:
@@ -102,4 +109,4 @@ class HonAttribute:
         return True
 
     def __str__(self) -> str:
-        return self._value
+        return "" if self._value is None else self._value

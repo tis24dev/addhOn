@@ -26,7 +26,11 @@ from tests.contract_fixtures import load_contract_cases
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _EXPECTED_LEGACY_CALL_EDGES = {
+    # The AC power off goes out as the app's `stopProgram`, `onOffStatus` with the key
+    # beep alone (`send_exact`, issue #160), not a dispatcher patch: the dispatcher
+    # would put back every mandatory parameter, all 43 of them on that command.
     "ac_command.py": {
+        "async_send_ac_stop._do_send": ("client.run_command_sync->_inner",),
         "async_send_settings": ("async_send_command",),
     },
     "button.py": {
@@ -35,9 +39,8 @@ _EXPECTED_LEGACY_CALL_EDGES = {
         ),
         "HonProgramCommandButton.async_press._do._inner": ("command.send",),
     },
-    "climate.py": {
-        "HaierClimateEntity.async_set_hvac_mode": ("async_send_command",),
-    },
+    # NO legacy edge left in climate.py: its power off is `ac_command.async_send_ac_stop`.
+    "climate.py": {},
     # NO legacy edge left in fan.py, and the empty dict is the assertion. Both fans
     # in this module now dispatch: the purifier always did, and the cooker hood's
     # last legacy leg -- a full-command `stopProgram` for the fan's off -- is gone,

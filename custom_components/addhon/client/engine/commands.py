@@ -874,10 +874,16 @@ class HonCommand:
         # The mirror copies `params`, what went out, not the command: a push landing
         # during the await resyncs `settings` from the old shadow, and mirroring the
         # command then shielded those old values (PR #121 review). The `settings`
-        # command, the only one a push rewrites, is then realigned to the shadow.
+        # command, the only one a push rewrites, is then realigned to the shadow: on an
+        # AC after a start too, since the next start carries the `settings` values and
+        # would send the previous mode and setpoint again, and with the values sent
+        # where the shadow has none: a fan change after a start the cloud reports no
+        # power state for would turn the unit off (PR #162 review).
         if sync_shadow:
             self.appliance.sync_payload_to_params(params)
-            if self._name == "settings":
+            if self._is_ac():
+                self.appliance.sync_params_to_command("settings", params)
+            elif self._name == "settings":
                 self.appliance.sync_params_to_command("settings")
         return result
 
@@ -940,6 +946,9 @@ class HonCommand:
                 continue
             ancillary[name] = parameter.intern_value
         return ancillary
+
+    def _is_ac(self) -> bool:
+        return getattr(self._appliance, "appliance_type", "") == "AC"
 
     def _echoes_program_rules(self) -> bool:
         """A start whose body carries `programRules` back, as the app's does (#150)."""

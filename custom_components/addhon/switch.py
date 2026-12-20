@@ -18,11 +18,12 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from .ac_command import (
     async_send_settings,
+    program_settings,
     settings_param,
-    unsynced_settings,
     with_flag_companions,
 )
 from .ac_eco import (
+    ECO_VALUE_KEYS,
     any_program_declares_eco,
     current_program,
     eco_overrides,
@@ -60,7 +61,7 @@ from .const import (
     WM_ATTR_STATUS,
 )
 from .debug_utils import redact_id
-from .hon_commands import command_param
+from .hon_commands import action_turn, command_param
 from .hpwh import (
     HPWH_SCHEDULE_LOCK_STORE,
     HPWH_STERILIZATION_KEYS,
@@ -1562,24 +1563,32 @@ class HonAcEcoModeSwitch(HonBaseEntity, SwitchEntity):
                 translation_domain=DOMAIN,
                 translation_key="appliance_or_client_unavailable",
             )
-        program = self._program()
-        if program is None:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="program_not_supported",
-                translation_placeholders={"program": self.KEY},
-            )
-        # The key beep as Home Assistant set it (issue #152), read when the start goes
-        # out, then the eco values.
-        overrides = unsynced_settings(
-            appliance, extra=eco_overrides(program_category(appliance, program), on)
-        )
         try:
-            _LOGGER.debug(
-                "Switch debug: eco mode %s -> startProgram %s %s id=%s",
-                on, program, overrides, redact_id(self._appliance_id),
-            )
-            await async_send_program(self.hass, client, appliance, program, overrides)
+            # The programme follows the unit's power and mode, which a command still
+            # awaiting its answer is about to change: chosen outside the turn, Eco undid
+            # a mode change and started again a unit being turned off (PR #162 review).
+            async with action_turn(appliance):
+                program = self._program()
+                if program is None:
+                    raise HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key="program_not_supported",
+                        translation_placeholders={"program": self.KEY},
+                    )
+                # The unit's current settings, the key beep as Home Assistant set it
+                # (issues #152 and #160), read when the start goes out, then the eco
+                # values on top. Off gives the setpoint, fan and louvres back to the
+                # programme's own values.
+                extra = eco_overrides(program_category(appliance, program), on)
+                keep = () if on else ECO_VALUE_KEYS
+                overrides = program_settings(appliance, program, extra=extra, keep=keep)
+                # `extra` and `keep`, not `overrides`: walking it here would try the
+                # values on Home Assistant's loop instead of the client's.
+                _LOGGER.debug(
+                    "Switch debug: eco mode %s -> startProgram %s extra=%s keep=%s id=%s",
+                    on, program, extra, keep, redact_id(self._appliance_id),
+                )
+                await async_send_program(self.hass, client, appliance, program, overrides)
             await self._async_request_command_refresh()
         except HomeAssistantError:
             raise

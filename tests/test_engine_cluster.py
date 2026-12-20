@@ -1460,7 +1460,7 @@ class _SendingAppliance(FakeAppliance):
     def sync_payload_to_params(self, params) -> None:
         pass
 
-    def sync_params_to_command(self, name) -> None:
+    def sync_params_to_command(self, name, sent=None) -> None:
         pass
 
 

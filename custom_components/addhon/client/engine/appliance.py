@@ -55,7 +55,8 @@ _UNREAD = object()
 # Copying it would put the stale value back into `settings`, and the next whole-group
 # send (temperature, fan, any switch) would undo what Home Assistant wrote. The command
 # keeps the last written value instead (kept across a restart by the switch), and the
-# AC startProgram and stopProgram carry it too (ac_command.unsynced_settings).
+# AC startProgram and stopProgram carry it too (ac_command.program_settings and
+# ac_command.async_send_ac_stop).
 _SHADOW_UNSYNCED: Mapping[str, frozenset[str]] = MappingProxyType(
     {"AC": frozenset({"echoStatus"})}
 )
@@ -1754,21 +1755,30 @@ class HonAppliance:
             except Exception:  # noqa: BLE001 - the log must never cost the write
                 _LOGGER.debug("Cycle log failed", exc_info=True)
 
-    def sync_params_to_command(self, command_name: str) -> None:
+    def sync_params_to_command(
+        self, command_name: str, sent: Mapping[str, str | float] | None = None
+    ) -> None:
+        """Copy the shadow into `command_name`'s settings.
+
+        `sent`, the parameters of a command the cloud just accepted, stands in for a key
+        the shadow has no value for: `sync_payload_to_params` mirrors into the rows that
+        exist and creates none (PR #162 review).
+        """
         if not (command := self.commands.get(command_name)):
             return
+        sent = sent or {}
         unsynced = _SHADOW_UNSYNCED.get(self.appliance_type.upper(), frozenset())
         for key in command.setting_keys:
             if key in unsynced:
                 continue
-            if (
-                new := self.attributes.get("parameters", {}).get(key)
-            ) is None or new.value == "":
+            new = self.attributes.get("parameters", {}).get(key)
+            value = "" if new is None else new.value
+            if value == "" and (value := sent.get(key, "")) == "":
                 continue
             setting = command.settings.get(key)
             if setting is None:
                 continue
-            raw = str(new.value)
+            raw = str(value)
             try:
                 # Always assign as a STRING (range params included): the range
                 # setter runs str_to_float, which tries int() first, so a float
