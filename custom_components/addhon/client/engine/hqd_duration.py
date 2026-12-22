@@ -623,6 +623,8 @@ class _HqdEngine:
         self._attributes = attributes
         self._remaining_times = remaining_times
         self._depth = 0
+        self._failed_terms = 0
+        self._worked_terms = 0
 
     def _enter(self) -> None:
         self._depth += 1
@@ -835,6 +837,15 @@ class _HqdEngine:
             return None  # @1366631-1366636
         return positive[0]
 
+    def only_failed_terms(self) -> bool:
+        """After `remaining_time_global`: a term failed and none was worked out, and
+        the catalogue has no `remainingTime` to stand in."""
+        return (
+            self._failed_terms > 0
+            and self._worked_terms == 0
+            and math.isnan(self._validate(None))
+        )
+
     def remaining_time_global(self) -> Any:
         """`remainingTimeGlobal` @1366644-1366760, as 2.33.5 @1323118-1323247 has it."""
         formula = self._remaining_time_attribute()  # outside the try @1366646-1366655
@@ -847,6 +858,7 @@ class _HqdEngine:
                 return 0.0
             name = token.replace("#", "", 1)  # @1366675-1366679
             try:  # since 2.33.5 a term that throws, or is no finite number, is 0
+                term = _UNDEFINED
                 if not _nullish(self._attributes) and _truthy(_get(self._attributes, name)):
                     term = _json_parse(_get(self._attributes, name))  # @1366680-1366715
                 else:
@@ -859,8 +871,14 @@ class _HqdEngine:
                         )
                 value = self._search(term)  # @1366716-1366721
             except _JSError:  # not `_FormulaCycle`: decision H2 stands
+                self._failed_terms += 1
                 return 0.0
-            return value if _is_number(value) and math.isfinite(value) else 0.0
+            if not (_is_number(value) and math.isfinite(value)):
+                self._failed_terms += 1
+                return 0.0
+            if _truthy(term):  # a term nothing files is neither worked out nor failed
+                self._worked_terms += 1
+            return value
 
         try:
             tokens = _lex(text, callback)
@@ -879,15 +897,25 @@ class _HqdEngine:
             return self._validate(result)  # @1366752-1366756
 
 
-def _common_cycle_duration(params: Any, ancillary: Any, attributes: Any, remaining_times: Any):
+def _common_cycle_duration(
+    params: Any, ancillary: Any, attributes: Any, remaining_times: Any, has_table: bool = False
+):
     """`getCommonCycleDuration` @1366766-1366807: a Duration or None, all under try/catch.
 
     Formulas that cite themselves (`_FormulaCycle`, or a RecursionError on the way) are
     the JavaScript stack overflow, whose result in the app depends on the depth of its
     stack: no duration (issue #131 decision H2).
+
+    One more departure from the app, on purpose (owner's decision of 2026-12-22): when
+    every term that had a say failed (`only_failed_terms`) and neither a table
+    (`has_table`, the dryer's) nor the catalogue gives a value, there is no duration.
+    The app 2.33.5 would show, and send, what is left of the formula's constants.
     """
     try:
-        result = _HqdEngine(params, ancillary, attributes, remaining_times).remaining_time_global()
+        engine = _HqdEngine(params, ancillary, attributes, remaining_times)
+        result = engine.remaining_time_global()
+        if not has_table and engine.only_failed_terms():
+            return None
         if not _string_is_numeric(result):  # @1366779-1366785
             return None
         duration = _moment_duration(result, "minutes")  # @1366786-1366792
@@ -1151,13 +1179,12 @@ def _cycle_duration_in_selection(
             )  # @1404292-1404306
             if _strict_equal(program_type, "SD") or _strict_equal(program_type, "D"):
                 selected = _assign(selected, {"dryProgFlag": "1"})  # @1404307-1404327
+            table = _hdry_cycles_duration(appliance_type, selected, ancillary, remaining_times)
             duration = _common_cycle_duration(
-                selected, mapped, attributes, remaining_times
+                selected, mapped, attributes, remaining_times, has_table=table is not None
             )  # @1404328-1404343
             if duration is None:
-                duration = _hdry_cycles_duration(
-                    appliance_type, selected, ancillary, remaining_times
-                )  # @1404344-1404359
+                duration = table  # @1404344-1404359
         else:
             duration = _hdry_cycles_duration(
                 appliance_type, selected, ancillary, remaining_times

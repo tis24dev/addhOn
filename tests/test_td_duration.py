@@ -124,14 +124,20 @@ class DryerDurationTest(unittest.TestCase):
             136, programme_duration(other, self.mix, {"dryLevel": "4", "dryTime": "4"})
         )
 
-    def test_an_unreadable_term_counts_as_zero(self) -> None:
-        # The term `remainingTime` cites an attribute that is no JSON: 2.30.7 gave up on
-        # the whole formula, 2.33.5 counts it 0 (apk3 decomp.txt:1323118) and keeps the
-        # rest, so the app shows 1 minute here.
+    def test_unreadable_formulas_are_no_duration(self) -> None:
+        # The only term is unreadable and nothing stands in for it. The app 2.33.5 counts
+        # it 0 and shows the constant, 1 minute; we deliberately do not (owner's decision
+        # of 2026-12-22): that minute was worked out of nothing and would be sent.
+        hqd = _appliance(model_attributes={"platform": "HQD", "remainingTime": "remainingTime+1"})
+        self.assertIsNone(
+            programme_duration(hqd, self.mix_without_table, {"dryLevel": "4", "dryTime": "4"})
+        )
+
+    def test_beside_a_table_an_unreadable_formula_stays_as_in_the_app(self) -> None:
+        # The departure is only for a category with no table and no catalogue value.
         hqd = _appliance(model_attributes={"platform": "HQD", "remainingTime": "remainingTime+1"})
         self.assertEqual(
-            1,
-            programme_duration(hqd, self.mix_without_table, {"dryLevel": "4", "dryTime": "4"}),
+            1, programme_duration(hqd, self.mix, {"dryLevel": "4", "dryTime": "4"})
         )
 
     def test_formulas_with_nothing_to_count_and_no_table_are_no_duration(self) -> None:

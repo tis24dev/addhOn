@@ -232,6 +232,34 @@ class App2335DurationTest(unittest.TestCase):
             35.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
         )
 
+    def test_only_unreadable_terms_and_no_fallback_is_no_duration(self) -> None:
+        # Where the app would show what is left of the formula, 5 minutes here, we show
+        # and send nothing: no term was really worked out.
+        cases = {
+            "not JSON": "{broken",
+            "not a finite number": {"prCode": {"default": "1/0"}},
+            "an unbalanced expression": {"prCode": {"default": "("}},
+        }
+        for name, term in cases.items():
+            with self.subTest(name):
+                formulas = {"remainingTime": "remainingTimeRinse+5", "remainingTimeRinse": term}
+                self.assertIsNone(_minutes(formulas, {"prCode": "1"}))
+
+    def test_one_term_really_worked_out_keeps_the_app_answer(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+            "remainingTimeMainWash": {"prCode": {"default": 0}},
+            "remainingTimeRinse": "{broken",
+        }
+        self.assertEqual(5.0, _minutes(formulas, {"prCode": "1"}))
+
+    def test_a_catalogue_value_beside_unreadable_terms_keeps_the_app_answer(self) -> None:
+        formulas = {"remainingTime": "remainingTimeRinse+5", "remainingTimeRinse": "{broken"}
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        self.assertEqual(
+            5.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+        )
+
     def test_an_identifier_without_a_value_counts_as_zero(self) -> None:
         formulas = {
             "remainingTime": "remainingTimeMainWash+5",
