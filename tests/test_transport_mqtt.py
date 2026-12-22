@@ -15,6 +15,7 @@ import asyncio
 import concurrent.futures
 import json
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -2277,6 +2278,50 @@ class SubscribeRefusedTest(unittest.TestCase):
                 stalls = [w for w in self._warnings(logs.records) if "subscribe failed" in w]
                 self.assertEqual(len(stalls), asked.count("t"))
                 self.assertGreaterEqual(len(stalls), 4)
+
+    def _late_refusal(self, before_answer=lambda m: None):
+        """A client whose first SUBACK (135) comes later, from another thread, as
+        awscrt's does; the next ones are immediate."""
+        m, asked = self._client({"t": [135]})
+        immediate = m._client.subscribe
+        timers: list = []
+
+        def subscribe(packet):
+            if timers:
+                return immediate(packet)
+            asked.append(packet[1][0])
+            fut: concurrent.futures.Future = concurrent.futures.Future()
+
+            def answer() -> None:
+                before_answer(m)
+                fut.set_result(types.SimpleNamespace(reason_codes=[135]))
+
+            timers.append(threading.Timer(0.02, answer))
+            timers[0].start()
+            return fut
+
+        m._client.subscribe = subscribe
+        return m, asked
+
+    def test_a_refusal_answered_later_from_another_thread_is_seen(self) -> None:
+        m, asked = self._late_refusal()
+        _run(m._subscribe_missing())
+        self.assertEqual(m._subscribed_topics_set, set())
+        self.assertEqual(m._refusals, {"t": 1})
+        self._passes(m, 4)
+        self.assertEqual(len(asked), 3)
+
+    def test_a_refusal_of_a_connection_lost_meanwhile_does_not_count(self) -> None:
+        def drop_and_reconnect(m) -> None:
+            m._on_link_dropped(None, m._generation)
+            m._on_link_up(None, m._generation)
+
+        m, asked = self._late_refusal(drop_and_reconnect)
+        _run(m._subscribe_missing())
+        self.assertEqual(m._refusals, {})
+        self._passes(m, 5)
+        # The one in flight, then three of the new connection.
+        self.assertEqual(len(asked), 4)
 
     def test_a_reason_code_awscrt_does_not_know_is_not_a_refusal(self) -> None:
         m, _ = self._client({"t": [None]})
