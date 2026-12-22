@@ -16,7 +16,7 @@ from tests.test_legacy_cleanup import FakeRegEntry, _mod, _run
 _switch = _mod("homeassistant.components.switch")
 _switch.SwitchEntity = getattr(_switch, "SwitchEntity", type("SwitchEntity", (), {}))
 
-from custom_components.addhon import switch  # noqa: E402
+from custom_components.addhon import diagnostics, switch  # noqa: E402
 from custom_components.addhon.client.engine.parameter.enum import HonParameterEnum  # noqa: E402
 from custom_components.addhon.client.engine.parameter.fixed import HonParameterFixed  # noqa: E402
 from custom_components.addhon.const import DOMAIN  # noqa: E402
@@ -169,6 +169,61 @@ class WithheldSwitchCleanupTest(unittest.TestCase):
         for app_type in ("WC", "HO"):
             data = {"ac-1": {"type": app_type, "appliance": appliance}}
             self.assertEqual([], self._removed(data, "light"), app_type)
+
+
+class WithheldSwitchDiagnosticsTest(unittest.TestCase):
+    """The dump counts as covered only what an entity of THIS appliance writes."""
+
+    PARAMS = tuple(WITHHELD_SWITCHES.values())
+    TAGS = tuple(f"switch.{key}" for key in WITHHELD_SWITCHES)
+
+    @staticmethod
+    def _schema(value):
+        """Settings and one program carrying the three, built by `value(param)`."""
+        parameters = {p: value(p) for p in WITHHELD_SWITCHES.values()}
+        return types.SimpleNamespace(commands={
+            "settings": types.SimpleNamespace(parameters=parameters),
+            "startProgram": types.SimpleNamespace(
+                categories={"iot_cool": types.SimpleNamespace(parameters=parameters)}
+            ),
+        })
+
+    def _block(self, appliance, app_type="AC"):
+        entry = {"type": app_type, "name": "AC", "appliance": appliance,
+                 "attributes": {}, "settings": {}}
+        entities = {"by_domain": {"switch": [*WITHHELD_SWITCHES, "fresh_air"]}}
+        return diagnostics._appliance_block("ac-1", entry, entities)
+
+    def test_a_withheld_switch_covers_nothing(self) -> None:
+        block = self._block(self._schema(lambda p: _fixed("0", p)))
+        coverage = block["coverage"]
+        listed = coverage["command_params_unmapped"] + coverage["command_params_unmapped_meta"]
+        for param in self.PARAMS:
+            self.assertIn(param, listed)
+        for tag in self.TAGS:
+            self.assertIsNone(block["entities"]["sources"][tag], tag)
+        self.assertIsNotNone(block["entities"]["sources"]["switch.fresh_air"])
+
+    def test_a_unit_that_has_the_switches_and_the_other_types_do_not_change(self) -> None:
+        writable = self._schema(lambda p: _fixed("1", p))
+        fixed = self._schema(lambda p: _fixed("0", p))
+        for app_type, appliance in (("AC", writable), ("WC", fixed), ("HO", fixed)):
+            with self.subTest(app_type):
+                block = self._block(appliance, app_type)
+                self.assertEqual(
+                    diagnostics._coverage(app_type, {}, {}, appliance), block["coverage"]
+                )
+
+    def test_a_parameter_another_entity_reads_stays_mapped(self) -> None:
+        mapped = (set(), set(self.PARAMS), {
+            "switch.light": {"read": ["lightStatus"], "write": ["lightStatus"]},
+            "binary_sensor.light": {"read": ["lightStatus"], "write": []},
+        }, [])
+        _attrs, params, sources, _missing = diagnostics._drop_withheld_ac_switches(
+            mapped, "AC", self._schema(lambda p: _fixed("0", p))
+        )
+        self.assertEqual({"lightStatus"}, params)
+        self.assertEqual(["binary_sensor.light"], list(sources))
 
 
 if __name__ == "__main__":

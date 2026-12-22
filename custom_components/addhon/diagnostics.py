@@ -4713,6 +4713,47 @@ def _drop_superseded_ref_program(mapped, app_type, appliance):
     return (mapped_attrs - superseded, mapped_params, sources, missing)
 
 
+def _drop_withheld_ac_switches(mapped, app_type, appliance):
+    """Un-map what the AC switches THIS appliance does not get would have written.
+
+    `_mapped_sets` is keyed by TYPE, while `ac_command.ac_switch_withheld` decides per
+    appliance, so its answer is corrected here, as `_drop_superseded_ref_program` does
+    for the fridge program select. The rows of the switches leave the index, and their
+    parameters leave the mapped ones unless another row still reads or writes them.
+    """
+    if app_type != APPLIANCE_AC:
+        return mapped
+    try:
+        from .ac_command import AC_WITHHELD_SWITCHES, ac_switch_withheld
+
+        withheld = {
+            f"switch.{key}": param
+            for key, param in AC_WITHHELD_SWITCHES.items()
+            if ac_switch_withheld(appliance, key)
+        }
+    except Exception:
+        # Diagnostics must never cost the dump: keep the type-level answer.
+        _LOGGER.debug("Diagnostics: withheld switch check failed", exc_info=True)
+        return mapped
+    mapped_attrs, mapped_params, sources, missing = mapped
+    if sources is None or not withheld:
+        return mapped
+    sources = {tag: row for tag, row in sources.items() if tag not in withheld}
+    still_used = {
+        name
+        for row in sources.values()
+        if row
+        for half in ("read", "write")
+        for name in row.get(half) or ()
+    }
+    return (
+        mapped_attrs,
+        mapped_params - (set(withheld.values()) - still_used),
+        sources,
+        missing,
+    )
+
+
 def _appliance_block(
     appliance_id: str,
     data: Mapping,
@@ -4819,6 +4860,7 @@ def _appliance_block(
     # incapable of disagreeing.
     mapped = _mapped_sets(app_type)
     mapped = _drop_superseded_ref_program(mapped, app_type, appliance)
+    mapped = _drop_withheld_ac_switches(mapped, app_type, appliance)
     coverage = _coverage(app_type, attributes, statistics, appliance, mapped)
     # Built from `newest_stamp`, the third value of the SAME `_attribute_timestamps`
     # pass that produced the printed `attributes_last_update` map below, never from a

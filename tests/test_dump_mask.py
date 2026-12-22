@@ -323,6 +323,15 @@ class PlainMacTest(unittest.TestCase):
         self.assertEqual("***", block["attributes"]["settings.turboModeTime"])
         self.assertEqual(2, block["attributes"]["settings.machMode"])
 
+    def test_a_setting_with_a_value_of_its_own_stays_readable(self) -> None:
+        # Only the copy of the hidden value is hidden, not every setting of that name.
+        block = self._block(
+            {"turboModeTime": "001122334455"},
+            attributes={"settings.turboModeTime": 30},
+        )
+        self.assertEqual("***", block["attributes"]["turboModeTime"])
+        self.assertEqual(30, block["attributes"]["settings.turboModeTime"])
+
     def test_nor_from_what_is_nested_in_them(self) -> None:
         block = self._block(
             {}, attributes={"activity": {"note": ["aabbccddeeff", 112233445566, 7]}}
