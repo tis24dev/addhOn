@@ -174,8 +174,9 @@ _KEEP_FRESH = HonBinarySensorEntityDescription(
 # (`getAppliancePhaseFromParameters`, apk2 decomp.txt:1361041): 0 and 1 are READY in
 # `machModeToWashingPhase` (@1003985-1004011), 3 PAUSE, 5 SCHEDULED, 6 ERROR.
 _PHASE_BLIND_MODES = frozenset({"0", "1", "3", "5", "6"})
-# The end-of-cycle tumbling: TUMBLING_START on the standard table, TUMBLING on HQD.
-_TUMBLING_PHASE = "20"
+# The end-of-cycle tumbling: 20 is TUMBLING_START on the standard table and TUMBLING on
+# HQD; 29, new in app 2.33.5, is TUMBLING_START on both (apk3 decomp.txt:986852, 987159).
+_TUMBLING_PHASES = frozenset({"20", "29"})
 
 
 def keep_fresh_phase(fresh_air, phase, mach_mode) -> bool:
@@ -185,14 +186,14 @@ def keep_fresh_phase(fresh_air, phase, mach_mode) -> bool:
     TUMBLING_START (dashboard header decomp.txt:2612411-2612546, `ActivityInfoWashing`
     @3983945-3983990). The flag alone is not enough: a reporter's HQD washer sets it at
     Start and still reports 1 once idle with the door open. On HQD the app's own test
-    never holds, since there `prPhase` 20 maps to TUMBLING (@1003829-1003905); the same
-    number is read on both tables here. A missing `prPhase` is READY in the app.
+    holds at 29 only, since there `prPhase` 20 maps to TUMBLING (@1003829-1003905); 20
+    is read on both tables here all the same. A missing `prPhase` is READY in the app.
     """
     if _hpwh_code(fresh_air) != "1":
         return False
     if _hpwh_code(mach_mode) in _PHASE_BLIND_MODES:
         return False
-    return _hpwh_code(phase) == _TUMBLING_PHASE
+    return _hpwh_code(phase) in _TUMBLING_PHASES
 
 # Connectivity: UNIVERSAL (every device) and ALWAYS available (it must be able to
 # signal 'disconnected'). Reads the `available` flag (from the engine, from

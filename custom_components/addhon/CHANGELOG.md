@@ -11,6 +11,9 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Washer phase 29 counts as the rotation after the cycle** (hOn app 2.33.5), like
+  phase 20: "Keep Fresh" turns on, the program select keeps the program of the cycle,
+  and the care events fire. The Pause switch is unchanged.
 - **The "Energy saving" switch is gone from air conditioners where the hOn app does not
   offer it**: on those models the value is fixed in the appliance's command list, and
   the switch is now removed from Home Assistant. An automation or a dashboard card

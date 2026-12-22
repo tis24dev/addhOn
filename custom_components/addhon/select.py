@@ -698,11 +698,11 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-# The end of a cycle (`machMode` 7) and its tumbling phase (`prPhase` 20: TUMBLING on
-# HQD, TUMBLING_START on the standard table, `binary_sensor._TUMBLING_PHASE`), which the
-# washers and washer-dryers go through before READY (issue #138, `_at_rest`).
+# The end of a cycle (`machMode` 7) and its tumbling phases (`prPhase` 20 or 29,
+# `binary_sensor._TUMBLING_PHASES`), which the washers and washer-dryers go through
+# before READY (issue #138, `_at_rest`).
 _END_MODE = 7
-_TUMBLING_PHASE = "20"
+_TUMBLING_PHASES = frozenset({"20", "29"})
 _TUMBLING_TYPES = frozenset({"WM", "WD"})
 
 
@@ -952,15 +952,15 @@ class HonProgramSelect(HonBaseEntity, SelectEntity):
         -- a NaN or an infinite value included -- is not "at rest": the select then
         reads as before.
 
-        Issue #138: on the washers and washer-dryers, `machMode` 7 with `prPhase` 20
-        -- the end-of-cycle tumbling, TUMBLING on HQD, TUMBLING_START on the standard
-        table (`binary_sensor._TUMBLING_PHASE`) -- is not rest either. A reporter's
+        Issue #138: on the washers and washer-dryers, `machMode` 7 with a tumbling
+        phase (`binary_sensor._TUMBLING_PHASES`: 20, or 29 of app 2.33.5) is not rest
+        either. A reporter's
         HQD washer showed the last recovered programme there while the name sensor
         still said the cycle's: the app keeps the cycle's card at machMode 7 as long
         as the phase is not READY (`apk2/analysis/issue138-beta3/16-app-ciclo-da-
         pannello-keepfresh-machmode7.md` section 2, apk2 decomp.txt @2591537-2591543,
         @1361412-1361436). The select then goes on reading the cycle's programme, and
-        shows the category once the phase leaves 20 or `machMode` changes.
+        shows the category once the phase leaves the tumbling or `machMode` changes.
         """
         kind = self._appliance_data.get("type")
         modes = cycle_modes(kind)
@@ -975,7 +975,7 @@ class HonProgramSelect(HonBaseEntity, SelectEntity):
         return not (
             kind in _TUMBLING_TYPES
             and mode == _END_MODE
-            and _hpwh_code(self._get_attr("prPhase")) == _TUMBLING_PHASE
+            and _hpwh_code(self._get_attr("prPhase")) in _TUMBLING_PHASES
         )
 
     async def async_select_option(self, option: str) -> None:

@@ -1223,6 +1223,13 @@ class PauseSwitchTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(self._switch("7", kind, prPhase="0", pause="1").is_on)
                 self.assertFalse(self._switch("7", kind, pause="1").is_on)
 
+    def test_phase_29_is_no_paused_tumbling(self) -> None:
+        # The app's PAUSE at machMode 7 asks for TUMBLING, which is 20 on the HQD
+        # table; 29 is TUMBLING_START there.
+        for kind in ("WM", "WD"):
+            with self.subTest(kind=kind):
+                self.assertFalse(self._switch("7", kind, prPhase="29", pause="1").is_on)
+
     def test_is_off_at_rest_or_after_a_stop_with_pause_left_at_one(self) -> None:
         for kind in ("WM", "WD"):
             with self.subTest(kind=kind):
