@@ -651,7 +651,8 @@ def _aw_flag(
 
 # Air-to-water heat pump (AW, #158): the state the unit reports, never the setting
 # that asks for it (`fastDhwStatus`, not `fastDhw`). The app compares each with '1'
-# (apk2 decomp.txt:2317960-2318113, 2184340, 2184437, 3976344).
+# (apk2 decomp.txt:2317933-2318117 turbo, quiet, eco, sterilization and holiday,
+# 2184305-2184314 fast hot water, 3976484-3976573 power).
 _AIR_TO_WATER_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
     _aw_flag("powered_on", "onOffStatus", "mdi:power"),
     _aw_flag("fast_dhw", "fastDhwStatus", "mdi:water-boiler"),

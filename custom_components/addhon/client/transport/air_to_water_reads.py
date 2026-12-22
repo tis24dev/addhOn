@@ -7,11 +7,11 @@ Five requests the hOn app makes for an AW (2.30.7, apk2 decomp.txt) and addhOn d
 not. They run in this order, only while a diagnostics file is being built, and nothing
 else uses them:
 
-    GET  commands/v1/retrieve-appliance/{mac}        @594572-594582
-    GET  statistics/v1/retrieve                      @3210555-3210672
+    GET  commands/v1/retrieve-appliance/{mac}        @594571-594582
+    GET  statistics/v1/retrieve                      @3333835-3333916
     GET  commands/v1/error-log/{mac}                 @3369373-3369390
-    GET  cron/v1/air-to-water/schedule/{mac}         @3316758-3316810
-    POST unified-api/v1/view/appliance-dashboard     @2056210-2056440
+    GET  cron/v1/air-to-water/schedule/{mac}         @3316758-3316791
+    POST unified-api/v1/view/appliance-dashboard     @3370063-3370085
 
 Each is sent once with the tokens already held (`HonConnection.send_once`): a refusal
 is an answer to write down, never a reason to renew or to sign in. No body leaves this

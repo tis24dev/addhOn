@@ -39,6 +39,30 @@ SENSORS = {
     "air_to_water_operation": "heat",
     "errors": "0",
 }
+MODES = ["auto", "auto_dhw", "cool", "cool_dhw", "dhw", "heat", "heat_dhw", "heat_pool",
+         "pool"]
+# key: (unit, device class, state class, options)
+SENSOR_FORMS = {
+    "zone1_water_temp": ("\u00b0C", "temperature", "measurement", None),
+    "zone1_water_target": ("\u00b0C", "temperature", None, None),
+    "dhw_temp": ("\u00b0C", "temperature", "measurement", None),
+    "dhw_target_temp": ("\u00b0C", "temperature", None, None),
+    "temp_outdoor": ("\u00b0C", "temperature", "measurement", None),
+    "air_to_water_mode": (None, "enum", None, MODES),
+    "air_to_water_operation": (None, "enum", None, ["cool", "heat", "stopped"]),
+    "errors": (None, None, None, None),
+}
+BINARY_CLASSES = {
+    "powered_on": None,
+    "fast_dhw": None,
+    "sterilization_running": "running",
+    "eco_active": None,
+    "turbo_active": None,
+    "quiet_active": None,
+    "vacation_active": None,
+    "electric_heater_1": "running",
+    "electric_heater_2": "running",
+}
 BINARIES = {
     "powered_on": True,
     "fast_dhw": False,
@@ -133,6 +157,25 @@ class ReadingsTest(unittest.TestCase):
         )
         binaries = _entities("binary_sensor")
         self.assertEqual(BINARIES, {k: binaries[k].is_on for k in BINARIES})
+
+    def test_every_sensor_declares_what_it_measures(self) -> None:
+        found = {}
+        for key, entity in _entities("sensor").items():
+            row = entity.entity_description
+            found[key] = (row.native_unit_of_measurement, row.device_class,
+                          row.state_class, row.options)
+        self.assertEqual(SENSOR_FORMS, found)
+
+    def test_every_mode_the_reader_gives_is_among_the_options(self) -> None:
+        # Home Assistant refuses the state of an enum sensor that is not one of them.
+        self.assertEqual(MODES, sorted(air_to_water.MODES.values()))
+
+    def test_every_binary_declares_its_class(self) -> None:
+        entities = _entities("binary_sensor")
+        self.assertEqual(
+            BINARY_CLASSES,
+            {k: entities[k].entity_description.device_class for k in BINARY_CLASSES},
+        )
 
     def test_every_binary_follows_its_own_flag(self) -> None:
         flags = {

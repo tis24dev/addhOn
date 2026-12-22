@@ -5,10 +5,11 @@
 
 `transport/air_to_water_reads` sends them. Here is the one body they need, with the hOn
 app's keys (2.30.7, apk2 decomp.txt), and what a diagnostics file shows of the answers:
-one function per answer finds the part the app reads and reduces it. Every key name stays, the value only for
-the keys the app itself reads; a key it does not read, a name the user typed and an
-account id give type and length (`dump_mask`). An answer in another form is reported as
-such, with the names found, and never passes for an empty one.
+one function per answer finds the part the app reads and reduces it. A value stays only
+for a key the app itself reads, and for some of those only in the form it must have; all
+else gives type and length (`dump_mask`). A key name stays if it reads like a field, or,
+where the user's own names could be the keys, if it is a known one. An answer in another
+form is reported as such, with the names found, and never passes for an empty one.
 
 Pure module: no request is made here.
 """
@@ -42,7 +43,7 @@ NOT_JSON = object()
 
 
 def dashboard_body(appliance: Any, country: str, device_id: str) -> dict[str, Any]:
-    """The body of the dashboard request, with the app's keys (@2056280-2056394).
+    """The body of the dashboard request, with the app's keys (@2056305-2056364).
 
     A key the appliance list does not carry is left out, as `JSON.stringify` drops the
     app's undefined ones; `brand` is the app's `capitalizeFirstLetter(brand || '')`.
@@ -100,22 +101,22 @@ _ID = re.compile(r"[0-9]{1,4}|zone[0-9]{0,2}")
 _TYPE = re.compile(r"[0-9]{1,4}|" + _APP_TEXT_KEY.pattern)
 
 _STATISTICS_KEYS = _Keys(
-    # `stats.<series>.{H,D,M,Y}`; the app names seven series (@2305140-2305160).
+    # `stats.<series>.{H,D,M,Y}`; the app names seven series (@2305147-2305165).
     re.compile(r"stats|[A-Za-z]{1,40}(?:EnergyConsumption|HeatProduction)|[HDMY]")
 )
 _ERROR_KEYS = _Keys(
-    # @1068445-1068455, @2666274-2666420, @4515600-4515640.
+    # @1068445-1068455, @2666274-2666367, @4515613-4515645.
     re.compile(r"currentError|errorLogs|records|errorCode|title|titleKey|createdAt"),
     forms={"errorCode": _ERROR_CODE, "title": _TEXT_KEY, "titleKey": _TEXT_KEY},
 )
-# The parameters a programmed command can carry (@4622800-4623150 and the AW writes).
+# The parameters a programmed command can carry (@4623076-4623147 and the AW writes).
 _COMMAND_KEYS = (
     r"machMode|onOffStatus|tempSel(?:Dhw|Pool|Z[0-9]|TempCon[0-9]{1,2})"
     r"|(?:onOffStatus|mode|fanSpeed)TempCon[0-9]{1,2}"
 )
 _KEYED = frozenset({"scheduling", "data", "zones", "rooms"})
 SCHEDULE_KEYS = _Keys(
-    # @4518280-4518362, @4622800-4622930. `timezone` is a position and stays out.
+    # @4518280-4518359, @4622836-4622917, @4518622, @4518890. `timezone` is a position.
     re.compile(
         r"scheduling|active|once|period|startDate|endDate|timeSlots|startTime|endTime"
         r"|temperature|weekType|days|day|thermostatList|intensity|zone[0-9]|zoneId"
@@ -126,7 +127,7 @@ SCHEDULE_KEYS = _Keys(
     _KEYED,
 )
 ZONE_KEYS = _Keys(
-    # @2057069-2057109, @1066080-1066290, @2668860-2669160.
+    # @2057069-2057102, @1066110-1066256, @2668882-2669151.
     re.compile(
         r"success|payload|data|zones|zone[0-9]{0,2}|rooms|id|zoneId|roomId|idZone|type"
         r"|zoneType"
@@ -240,7 +241,7 @@ def _appliance_answer(body: Any) -> dict[str, Any]:
 
 
 def _statistics_answer(body: Any) -> dict[str, Any]:
-    """`payload.payload` or `payload`, as the app reads it (@3210622-3210672)."""
+    """`payload.payload` or `payload`, as the app reads it (@3210620-3210664)."""
     payload, at = _descend(body, "payload"), "payload"
     if isinstance(payload.get("payload"), Mapping) and payload["payload"]:
         payload, at = payload["payload"], "payload.payload"

@@ -1438,9 +1438,9 @@ def _aw_water(key: str, attr: str, state_class=None) -> HonSensorEntityDescripti
 
 
 # Air-to-water heat pump (AW, the app's ATW; issue #158). Read-only. `tempZ1` is the
-# temperature of the zone's WATER (the app's CURRENT_WATER_TEMP, apk2
-# decomp.txt:4600862), not of the room, so it does not reuse `temp_zone1`. The two
-# targets are settings, not measurements: no state class.
+# temperature of the zone's WATER (read at apk2 decomp.txt:4600862, titled
+# CURRENT_WATER_TEMP @4603038), not of the room, so it does not reuse `temp_zone1`. The
+# two targets are settings, not measurements: no state class.
 _AIR_TO_WATER: tuple[HonSensorEntityDescription, ...] = (
     _aw_water("zone1_water_temp", "tempZ1", SensorStateClass.MEASUREMENT),
     _aw_water("zone1_water_target", "tempSelZ1"),
