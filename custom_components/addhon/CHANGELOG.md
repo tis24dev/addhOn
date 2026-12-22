@@ -160,8 +160,6 @@ the notes were generated automatically carry a link to their diff instead of a s
   a unit that is on is then turned off. With `fan_only` the temperature is ignored, as
   in the hOn app, and only the mode is applied. A temperature without a mode still
   leaves a unit that is off as it is.
-  the unit is then turned off. A temperature without a mode still leaves a unit that
-  is off as it is.
 - **An appliance removed from the hOn account is no longer polled**: it kept costing
   requests every minute, with a "Partial update" warning in the log each time. Once
   the account's appliance list confirms it is gone (two reads in a row, six hours
