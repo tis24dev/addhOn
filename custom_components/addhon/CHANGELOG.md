@@ -78,6 +78,11 @@ the notes were generated automatically carry a link to their diff instead of a s
   also carries the command catalog as the cloud sent it, with the rules of every
   program, and the reported values whose text the file would otherwise change (an error
   code `00` shown as 0).
+
+## [5.31.0] - 2026-12-20
+
+**Changes**
+
 - **Power on, power off and mode changes keep the air conditioner's settings**: on an
   air conditioner driven by programmes, these commands went out with the factory
   defaults, so the vertical louvre went back to position 5, the target temperature
@@ -444,6 +449,18 @@ the notes were generated automatically carry a link to their diff instead of a s
   anti-crease) stops the drum but leaves the machine at the end of the cycle, and the
   switch read only the pause mode, so it stayed off. It now reads on there too, as the
   official app shows the cycle paused; after a Stop or at rest it stays off.
+- **Portuguese and Brazilian Portuguese translations are complete again**: the heat pump
+  water heater entities, the eco schedule service and their error messages showed in
+  English; they are now translated.
+- **German, Spanish, Polish and Dutch translations**: setup, options, entities, services,
+  error messages and repair notices are now shown in these four languages.
+- **The sign-in screen no longer shows a warning emoji**: the notice that the integration
+  is unofficial stays, as plain text, in every language.
+
+## [5.30.0] - 2026-11-12
+
+**Changes**
+
 - **The air conditioner energy sensor reads the counter in Wh; its value drops 1000 times**
   (#147): the appliances that meter report watt-hours and the sensor declared them as kWh,
   1000 times too much. It still shows kWh. **Existing installations:** at the update the
@@ -457,7 +474,6 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **The cleaning counters survive an empty or partial maintenance answer** (#138): each
   good answer is laid over the ones before, as the official app's store does, so a
   counter missing from one answer keeps its last value instead of going unknown.
-
 - **The maintenance read sends the appliance type too, as the official app does** (#138):
   the request for the cleaning counters carried only the appliance's address, the app's
   carries the type as well.
@@ -471,6 +487,11 @@ the notes were generated automatically carry a link to their diff instead of a s
   error code and no cleaning counters at alternate polls, the drum, filter and drawer
   cleaning binary sensors went unknown and the error fields entered the statistics. The
   diagnostics file says `maintenance_rejected` and the cycle timeline gets a row.
+
+## [5.29.0] - 2026-11-08
+
+**Changes**
+
 - **The Laundry Centre is supported, read-only** (#124): a Haier washer and dryer under one
   appliance is set up as one device with a Washer and a Dryer child device. Sensors: state,
   remaining time, programme name, phase, errors, totals and energy; binary sensors: remote
@@ -543,6 +564,11 @@ the notes were generated automatically carry a link to their diff instead of a s
   for every appliance with option entities: your pending choice, what the programme
   prescribes, the running cycle, the machine's report or the last command. Unlike the
   timeline, it starts over when the integration is reloaded.
+
+## [5.25.0] - 2026-09-11
+
+**Changes**
+
 - **Picking a programme now presets the options that programme calls for** (#98). With a
   programme selected and an option you have not touched, the switches, the dropdowns and
   the delayed start show what THAT programme prescribes instead of the settings the last
@@ -555,13 +581,6 @@ the notes were generated automatically carry a link to their diff instead of a s
   back. Re-selecting a programme now starts it at its own settings. The two ways to
   repeat a cycle are unchanged and are the ones the official app has: press start
   WITHOUT re-selecting the programme, or use a favourite, which is never rebuilt.
-- **Portuguese and Brazilian Portuguese translations are complete again**: the heat pump
-  water heater entities, the eco schedule service and their error messages showed in
-  English; they are now translated.
-- **German, Spanish, Polish and Dutch translations**: setup, options, entities, services,
-  error messages and repair notices are now shown in these four languages.
-- **The sign-in screen no longer shows a warning emoji**: the notice that the integration
-  is unofficial stays, as plain text, in every language.
 
 ## [5.24.0] - 2026-09-09
 

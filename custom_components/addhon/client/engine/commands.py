@@ -722,7 +722,8 @@ class HonCommand:
         "0" in with the drying on (`checkWashParameters`, @4474120-4474314, run by the
         start at @4466807) and does not delete it, so an HQD washer-dryer, the one
         `_apply_hqd_dry_flag` treats as that screen does, keeps it (owner's decision
-        of 2026-12-22).
+        of 2026-12-22). That an HQD washer-dryer gets that screen is presumed: the app
+        chooses by a remote setting we cannot read.
         """
         if getattr(self._appliance, "appliance_type", "") == "WD" and self._is_hqd():
             return
