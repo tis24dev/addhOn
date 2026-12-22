@@ -1372,6 +1372,13 @@ class DryLevelBesideADryingTimeTest(unittest.TestCase):
         params = self._start("0", "0")
         self.assertEqual("0", str(params["dryLevel"]))
 
+    def test_a_drying_only_programme_keeps_a_level_above_zero(self) -> None:
+        # Only the "0" stays home: programType "D" skips the level mode, so the level
+        # and the time both leave as they are.
+        params = self._start("3", "30", program_type="D")
+        self.assertEqual("3", str(params["dryLevel"]))
+        self.assertEqual(30.0, float(params["dryTime"]))
+
     def test_a_dryer_keeps_its_level_zero(self) -> None:
         params = self._start("0", "30", kind="TD")
         self.assertEqual("0", str(params["dryLevel"]))

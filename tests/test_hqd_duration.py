@@ -198,6 +198,17 @@ class App2335DurationTest(unittest.TestCase):
             with self.subTest(spinSpeed=speed):
                 self.assertEqual(minutes, self._spin({"spinSpeed": speed}))
 
+    def test_spaces_around_a_pipe_are_not_part_of_the_value(self) -> None:
+        tree = {"spinSpeed": {"400 | 600": 3, "default": 7}}
+        for speed in ("400", "600"):
+            with self.subTest(spinSpeed=speed):
+                self.assertEqual(13.0, self._spin({"spinSpeed": speed}, tree))
+
+    def test_the_default_key_is_no_match_for_a_value(self) -> None:
+        # A value spelled "default" goes on to a key that lists it, not to the fallback.
+        tree = {"spinSpeed": {"default": 7, "default|1": 3}}
+        self.assertEqual(13.0, self._spin({"spinSpeed": "default"}, tree))
+
     def test_default_covers_an_unlisted_and_an_absent_parameter(self) -> None:
         tree = {"spinSpeed": {"400|600": 3, "default": 7}}
         for parameters in ({"spinSpeed": "900"}, {"prCode": "1"}):
@@ -219,6 +230,16 @@ class App2335DurationTest(unittest.TestCase):
             "remainingTimePrewash": {"opt1": {"0": 7, "default": 25}},
         }
         self.assertEqual(47.0, _minutes(formulas, {"prewash": "1"}))
+
+    def test_an_option_slot_already_among_the_parameters_is_kept(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimePrewash+40",
+            "remainingTimePrewash": {"opt1": {"0": 0, "default": 20}},
+        }
+        self.assertEqual(
+            60.0,
+            _minutes(formulas, {"opt1": "1", "prewash": "0"}, options={"opt1": "prewash"}),
+        )
 
     def test_a_term_that_fails_counts_as_zero(self) -> None:
         # One unreadable term took the whole formula down to the catalogue's 63.
@@ -260,6 +281,17 @@ class App2335DurationTest(unittest.TestCase):
         self.assertEqual(
             63.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
         )
+
+    def test_a_term_that_is_no_finite_number_counts_as_zero(self) -> None:
+        # Infinity and NaN, beside a term that is worked out.
+        for expression in ("1/0", "0/0"):
+            with self.subTest(expression=expression):
+                formulas = {
+                    "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+                    "remainingTimeMainWash": {"prCode": {"default": 30}},
+                    "remainingTimeRinse": {"prCode": {"default": expression}},
+                }
+                self.assertEqual(35.0, _minutes(formulas, {"prCode": "1"}))
 
     def test_an_identifier_without_a_value_counts_as_zero(self) -> None:
         formulas = {
