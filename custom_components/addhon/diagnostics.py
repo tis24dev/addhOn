@@ -123,7 +123,7 @@ from .const import (
     PROGRAM_PARAM_NAMES,
 )
 from .debug_utils import _MAC_RE, redact_id
-from .dump_mask import attribute_block, clear
+from .dump_mask import HIDDEN, attribute_block, clear, without_mac
 from .dump_mask import catalog as shown_catalog
 from .hon_commands import SETTINGS_COMMANDS, param_range, param_values
 from .hpwh import (
@@ -778,6 +778,40 @@ def _redact(value):
     return _jsonable(value)
 
 
+def _without_macs(value, name=""):
+    """`value` with every leaf as `_jsonable` prints it, less a MAC with no separators.
+
+    `_jsonable` masks the ones written with ":" or "-". The rule for the others also
+    fits a base64 text or a request id by accident, so it is not part of `_redact`: it
+    runs over the sections where no legitimate value of a real dump matches it.
+    """
+    if isinstance(value, Mapping):
+        return {key: _without_macs(item, key) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_macs(item, name) for item in value]
+    sent = value._value if isinstance(value, HonAttribute) else None
+    return without_mac(_jsonable(value), name, sent if isinstance(sent, str) else None)
+
+
+def _attributes_without_macs(attributes: Mapping) -> dict:
+    """The `attributes` section less the MAC addresses with no separators (#158).
+
+    A setting mirrors the shadow parameter of its name as a number, whose text is gone:
+    `settings.<name>` is hidden with `<name>` when it holds the same value.
+    """
+    shown = _without_macs(attributes)
+    hidden = {
+        name: _jsonable(attributes[name])
+        for name, value in shown.items()
+        if value == HIDDEN
+    }
+    for name in shown:
+        _, dot, bare = str(name).rpartition(".")
+        if dot and bare in hidden and _same_scalar(shown[name], hidden[bare]):
+            shown[name] = HIDDEN
+    return shown
+
+
 def _favourite_placeholders(appliance) -> dict[str, str]:
     """Each favourite name of this appliance -> the stable token that replaces it.
 
@@ -1018,7 +1052,7 @@ def _raw_shadow_values(attributes: Mapping) -> dict:
         if isinstance(value, HonAttribute)
     }
     return {
-        name: clear(text)
+        name: clear(text, name)
         for name, text in raw.items()
         if str(text) != str(_jsonable(attributes[name]))
     }
@@ -4870,8 +4904,8 @@ def _appliance_block(
         "last_command_delivery": _last_command_delivery(attributes, command_history),
         # Above `attributes`, whose `commandHistory` is the single-slot echo of the same
         # data: the list says what was sent before the slot was overwritten or nulled.
-        "command_history": command_history,
-        "attributes": dict(attributes),
+        "command_history": _without_macs(command_history),
+        "attributes": _attributes_without_macs(attributes),
         # BESIDE the values, never inside them. `attributes` above has one
         # contract -- a flat name -> value echo of what the device said -- and a
         # section that turned its leaves into {value, last_update} objects would
@@ -4901,7 +4935,7 @@ def _appliance_block(
         # it, so any key the device shadow also publishes shows the shadow's value
         # there and survives only here. `attributes_overridden` names those keys,
         # and is always present -- `{}` is the finding "no key had two sources".
-        "statistics": dict(statistics),
+        "statistics": _without_macs(statistics),
         # Which statistics endpoint the map above came from (issue #138): the app's
         # v2 on the laundry types, v1 otherwise or after v2 failed, with the reason.
         # Omitted before the first read.

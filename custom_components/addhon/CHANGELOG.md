@@ -23,6 +23,11 @@ the notes were generated automatically carry a link to their diff instead of a s
   appliance**, for every type: a new `appliance_attributes` section with all the names.
   A value is shown only for keys known to be a version, a type or a heat pump's setup;
   any other key, an account id included, gives just the type and length of its value.
+- **A MAC address written without separators no longer shows in the diagnostics file**: in
+  the attributes, the command history and the statistics of every type, one such as
+  `aabbccddeeff` is now hidden like one with ":" or "-", also when it is made of digits
+  alone and the file would print it as a number. Error registers, which can be as long,
+  are left as they are.
 - **The diagnostics file of an air-to-water heat pump carries what the hOn app reads
   about it** (#158): the attributes that say how zones and hot water are connected, the
   energy statistics, the error log, the schedules and the zone configuration. The five

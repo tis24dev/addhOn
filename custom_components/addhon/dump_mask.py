@@ -66,8 +66,16 @@ _MAC_VALUE_RE = re.compile(
     r"|(?<![0-9A-Za-z])[0-9A-Fa-f]{4}([:.-])[0-9A-Fa-f]{4}\2[0-9A-Fa-f]{4}(?![0-9A-Za-z])"
     r"|(?<![0-9A-Za-z])[0-9A-Fa-f]{6}[\s:._-][0-9A-Fa-f]{6}(?![0-9A-Za-z])"
     r"|(?=[0-9]*[A-Fa-f])[0-9A-Fa-f]{12,}"
-    r"|(?<![0-9])[0-9]{12}(?![0-9])"
+    r"|(?<![0-9])(?<![0-9][.,])[0-9]{12}(?![0-9])"
 )
+# Twelve digits that are no address: all zeros, and the compact date and time the cloud
+# uses in places ('202611031400').
+_NO_MAC_RE = re.compile(
+    r"0+|20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9]"
+)
+# An error register is a mask of bits in hex digits, and gets as long as a MAC: a washer
+# sent '100000000000' (issue #138).
+_ERROR_NAME_RE = re.compile(r"error", re.IGNORECASE)
 # What a field name looks like: `airToWaterConfiguration`, `zone1`, `D`.
 _FIELD_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,39}")
 _LONG_NUMBER_RE = re.compile(r"[0-9]{5}")
@@ -92,15 +100,40 @@ def shape(value: Any) -> Any:
     return {"type": "other"}
 
 
-def clear(value: Any) -> Any:
-    """A scalar in clear, its MAC addresses hidden; anything else as its `shape`."""
+def without_mac(value: Any, name: Any = "", sent: str | None = None) -> Any:
+    """A scalar the dump prints under `name`, less the MAC addresses in it.
+
+    `sent` is the text the cloud sent, where printing it lost something: a MAC of
+    digits alone becomes a number, and a number has no leading zeros.
+    """
     if value is None or isinstance(value, bool):
         return value
-    if isinstance(value, (int, float)):
-        # A MAC of digits alone can arrive as a number.
-        return HIDDEN if _MAC_VALUE_RE.search(str(value)) else value
+    if isinstance(name, str) and _ERROR_NAME_RE.search(name):
+        return value
+    if isinstance(value, float):
+        if not value.is_integer():
+            return value
+        text = str(int(value))
+    else:
+        text = str(value)
+    text = text if sent is None else sent
+    if _hide_macs(text) == text:
+        return value
+    return _hide_macs(value) if isinstance(value, str) else HIDDEN
+
+
+def _hide_macs(text: str) -> str:
+    return _MAC_VALUE_RE.sub(
+        lambda found: found[0] if _NO_MAC_RE.fullmatch(found[0]) else HIDDEN, text
+    )
+
+
+def clear(value: Any, name: Any = "") -> Any:
+    """A scalar in clear, its MAC addresses hidden; anything else as its `shape`."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return without_mac(value, name)
     if isinstance(value, str) and len(value) <= _CLEAR_MAX_CHARS and "@" not in value:
-        return _MAC_VALUE_RE.sub(HIDDEN, value)
+        return without_mac(value, name)
     return shape(value)
 
 
@@ -264,7 +297,7 @@ def _catalog_value(value: Any) -> Any:
         return [_catalog_value(item) for item in value]
     if isinstance(value, str) and "@" not in value and not _OPAQUE_RE.search(value):
         # Not `clear`: the descriptions of the commands are longer than it allows.
-        return _MAC_VALUE_RE.sub(HIDDEN, value)
+        return _hide_macs(value)
     return shape(value) if isinstance(value, str) else clear(value)
 
 

@@ -226,11 +226,113 @@ class ValuesTest(unittest.TestCase):
             with self.subTest(number=number):
                 self.assertIs(number, dump_mask.clear(number))
 
+    def test_decimals_are_not_a_mac(self) -> None:
+        # Seen in a local file: a float with exactly twelve decimals.
+        for number in (1.900000000202, 0.123456789012, 1.234567890123e-05):
+            with self.subTest(number=number):
+                self.assertIs(number, dump_mask.clear(number))
+        self.assertEqual("0.123456789012", dump_mask.clear("0.123456789012"))
+
+    def test_an_error_register_is_a_bit_mask_and_not_a_mac(self) -> None:
+        # '100000000000' is what a washer sent for an error (#138, 2026-11-21).
+        for name in ("errors", "WMerrors", "error", "errorZ1", "errorCode"):
+            for value in ("100000000000", 100000000000, "0004000000c0"):
+                with self.subTest(name=name, value=value):
+                    self.assertEqual(value, dump_mask.without_mac(value, name))
+        self.assertEqual("***", dump_mask.without_mac("100000000000", "sgType"))
+
+    def test_zeros_and_compact_dates_are_not_a_mac(self) -> None:
+        for value in ("000000000000", "202611031400", "202611031400-0000001688"):
+            self.assertEqual(value, dump_mask.without_mac(value, "date"))
+        self.assertEqual("***", dump_mask.without_mac("202699031400", "date"))
+
+    def test_the_text_sent_decides_for_a_number_that_lost_its_zeros(self) -> None:
+        self.assertEqual("***", dump_mask.without_mac(1122334455, "x", "001122334455"))
+        self.assertEqual(1122334455, dump_mask.without_mac(1122334455, "x", "1122334455"))
+        self.assertEqual(5, dump_mask.without_mac(5, "x", "05"))
+
     def test_null_and_empty_stay(self) -> None:
         self.assertIsNone(dump_mask.shape(None))
         self.assertEqual("", dump_mask.shape(""))
         self.assertEqual({"type": "bool"}, dump_mask.shape(False))
         self.assertEqual({"type": "int", "len": 1}, dump_mask.shape(0))
+
+
+class PlainMacTest(unittest.TestCase):
+    """A MAC without separators in the sections every type has (decision 2026-12-22)."""
+
+    def _block(self, shadow: dict, app_type: str = "AW", **extra) -> dict:
+        app = _aw.appliance(shadow)
+        app._command_history = extra.get("history", [])
+        entry = {**_aw.snapshot(app)[app.unique_id], "type": app_type}
+        entry["attributes"].update(extra.get("attributes", {}))
+        entry["statistics"] = extra.get("statistics", {})
+        return diagnostics._appliance_block("id-1", entry)
+
+    def test_it_does_not_leave_the_attributes_as_text_or_as_a_number(self) -> None:
+        shadow = {
+            "a": "001122334455",
+            "b": "112233445566",
+            "c": "aabbccddeeff",
+            "d": "x aabb.ccdd.eeff y",
+            "sgType": "aabbcc-ddeeff",
+        }
+        for app_type in ("AW", "WM", "AC", "REF", "ZZ"):
+            with self.subTest(type=app_type):
+                attributes = self._block(shadow, app_type)["attributes"]
+                self.assertEqual(
+                    {"a": "***", "b": "***", "c": "***", "d": "x *** y", "sgType": "***"},
+                    {name: attributes[name] for name in shadow},
+                )
+
+    def test_nor_through_the_mirror_of_a_setting(self) -> None:
+        # The engine copies the shadow into the setting of the same name.
+        block = self._block(
+            {"turboModeTime": "001122334455"},
+            attributes={"settings.turboModeTime": 1122334455, "settings.machMode": 2},
+        )
+        self.assertEqual("***", block["attributes"]["settings.turboModeTime"])
+        self.assertEqual(2, block["attributes"]["settings.machMode"])
+
+    def test_nor_from_what_is_nested_in_them(self) -> None:
+        block = self._block(
+            {}, attributes={"activity": {"note": ["aabbccddeeff", 112233445566, 7]}}
+        )
+        self.assertEqual({"note": ["***", "***", 7]}, block["attributes"]["activity"])
+
+    def test_nor_from_the_command_history_or_the_statistics(self) -> None:
+        block = self._block(
+            {},
+            history=[{"command": {"parameters": {"x": "001122334455", "y": "2"}}}],
+            statistics={"x": 112233445566, "washes": 43, "packageId": "aabbccddeeff"},
+        )
+        self.assertEqual(
+            {"x": "***", "y": "2"},
+            block["command_history"]["entries"][0]["command"]["parameters"],
+        )
+        self.assertEqual(
+            {"x": "***", "washes": 43, "packageId": "***"}, block["statistics"]
+        )
+
+    def test_every_other_value_is_printed_as_before(self) -> None:
+        shadow = {
+            "errors": "100000000000", "counter": "12345678901", "stamp": "1796473915989",
+            "date": "2026-12-05", "long": "ABCDEF0123G456789", "half": "26,5",
+            "compact": "202611031400", "zeros": "000000000000",
+        }
+        attributes = self._block(shadow)["attributes"]
+        self.assertEqual(
+            {
+                "errors": 100000000000, "counter": 12345678901, "stamp": 1796473915989,
+                "date": "2026-12-05", "long": "ABCDEF0123G456789", "half": 26.5,
+                "compact": 202611031400, "zeros": 0,
+            },
+            {name: attributes[name] for name in shadow},
+        )
+
+    def test_the_raw_error_register_stays(self) -> None:
+        raw = self._block({"errors": "000100000000"})["air_to_water"]["raw_shadow_values"]
+        self.assertEqual({"errors": "000100000000"}, raw)
 
 
 # A catalog that carries, by name or by value, everything the file must not show.
