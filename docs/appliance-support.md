@@ -1,7 +1,7 @@
 # Appliance support status
 
 Coverage status per hOn appliance type in this integration.
-Last updated: **2026-10-23**.
+Last updated: **2026-12-22**.
 
 Legend:
 - ✅ = implemented and active
@@ -72,8 +72,11 @@ for them in a device schema yet. All their entities are capability-gated and
 | Water heater | `WH` | water / inlet / outlet temperature, power, available water volume, time-to-target, phase | indicator light, child lock |
 | Robot vacuum | `RVC` | battery, state, remaining time, suction power, last/total cleaned area, errors | — |
 | Laundry Centre (washer + dryer under one MAC) | `LC` | per unit (washer `WM`, dryer `TD`): state, phase, remaining time, programme, errors; washer water, cycles and dosing (detergent level, detergent / softener weight); dryer anti-crease time; appliance energy | per unit: remote control, pause; washer door / door-lock, dosing (auto detergent / softener) |
+| Air-to-water heat pump | `AW` | zone 1 water temperature and target, domestic hot water temperature and target, outdoor temperature, selected mode, current operation, error code | powered on, fast hot water, sterilization, eco, turbo, quiet, vacation mode; two electric heater flags, disabled by default (meaning guessed from the name) |
 
 Laundry Centre (`LC`): controls exist in the device schema but are withheld until a later stage; validated on one user dump only.
+
+Air-to-water heat pump (`AW`, issue #158): controls exist in the device schema and are not offered; zone 2 and the energy statistics have no entity. A water temperature of -30 °C or below reads as unknown, provisionally: a second unit reports it and its meaning is not known. Built from one user dump, not tested on the appliance.
 
 ## Not yet supported (❌)
 

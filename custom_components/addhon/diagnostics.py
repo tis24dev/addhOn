@@ -61,6 +61,11 @@ Per appliance the dump carries, beyond the bare key list it used to emit:
                     Its `states` map adds what each live entity is PUBLISHING --
                     state, unit, device and state class -- beside the raw value
                     it was computed from.
+  * `air_to_water` - for an air-to-water heat pump alone (issue #158): five reads the
+                    hOn app makes and this integration does not, sent once each while
+                    the file is made, with their outcomes; the shadow values whose own
+                    text is not the one `attributes` prints; the command catalog as the
+                    cloud sent it.
 
 The entry-level `platforms` block is the same reading one level up, and it exists
 for the case the per-appliance one cannot cover: when setup fails there are no

@@ -184,6 +184,33 @@ class ReadingsTest(unittest.TestCase):
                     self.assertIsNone(entity.is_on)
 
 
+class CoverageTest(unittest.TestCase):
+    """What the diagnostics file says addhOn does with an AW."""
+
+    def _block(self) -> dict:
+        from custom_components.addhon import diagnostics
+
+        app = _aw.appliance()
+        return diagnostics._appliance_block("id-1", _aw.snapshot(app)[app.unique_id])
+
+    def test_only_what_no_entity_reads_is_unmapped(self) -> None:
+        coverage = self._block()["coverage"]
+        self.assertNotIn("registries_unavailable", coverage)
+        self.assertEqual(
+            ["enableMaintanceParameters", "sgType"], coverage["attributes_unmapped"]
+        )
+        # The universal remote-control reading, which this unit does not report.
+        self.assertEqual(["remoteCtrValid"], coverage["attributes_expected_absent"])
+
+    def test_the_settings_stay_unmapped_as_controls(self) -> None:
+        # Read-only: the setpoints are read, and no entity writes them.
+        coverage = self._block()["coverage"]
+        self.assertLessEqual(
+            {"tempSelZ1", "tempSelDhw", "machMode"},
+            set(coverage["command_params_unmapped"]),
+        )
+
+
 class ReadersTest(unittest.TestCase):
     def test_modes_as_the_app_numbers_them(self) -> None:
         self.assertEqual(
