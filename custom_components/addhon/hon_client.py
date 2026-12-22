@@ -26,6 +26,7 @@ from .client.catalog_repository import (
 from .client.phase import phase as phase_scope
 from .client.inventory import inventory_signature
 from .client.transport.air_to_water_reads import all_not_run
+from .client.transport.command_catalog_contract import CommandCatalogRequest
 from .client.transport.values import AUTH_BACKEND_SALESFORCE
 from .command_dispatch import CommandDispatcher, CommandPatch
 from .debug_utils import debug_key_sample, redact_email, redact_id, redact_mac
@@ -1134,6 +1135,22 @@ class HonClient:
 
         async def _read() -> list[dict[str, Any]]:
             return self._command_catalog_repository.census()
+
+        return self._run_on_hon_loop(_read(), budget.CLOSE)
+
+    def command_catalog_payload(self, appliance) -> dict[str, Any] | None:
+        """The catalog held for one appliance, as the cloud sent it; None without one.
+
+        For the diagnostics file of an air-to-water heat pump (issue #158). No request:
+        a copy of the validated record the commands were built from.
+        """
+
+        async def _read() -> dict[str, Any] | None:
+            repository = self._command_catalog_repository
+            held = repository.lookup(
+                CommandCatalogRequest.from_appliance(appliance, repository.language)
+            )
+            return None if held is None else held.payload
 
         return self._run_on_hon_loop(_read(), budget.CLOSE)
 

@@ -460,6 +460,8 @@ class CallSiteTableIsCompleteTest(unittest.TestCase):
         "dispatch_patch_sync": "budget.COMMAND",
         "command_catalog_cache_snapshot": "budget.CLOSE",
         "command_catalog_census": "budget.CLOSE",
+        # No request: the catalog already held, for the dump of an AW (issue #158).
+        "command_catalog_payload": "budget.CLOSE",
         "_update_appliance_sync": "budget.APPLIANCE_POLL",
     }
 

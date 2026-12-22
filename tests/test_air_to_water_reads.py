@@ -27,6 +27,9 @@ from tests.test_transport_connection import FakeAuth  # noqa: E402  (aiohttp stu
 from custom_components.addhon import const, diagnostics  # noqa: E402
 from custom_components.addhon.client import air_to_water_forms as forms  # noqa: E402
 from custom_components.addhon.client import budget  # noqa: E402
+from custom_components.addhon.client.catalog_repository import (  # noqa: E402
+    CommandCatalogRepository,
+)
 from custom_components.addhon.client.transport import (  # noqa: E402
     air_to_water_reads as reads,
     connection as connection_mod,
@@ -613,9 +616,10 @@ class _Loop:
 
     def __call__(self, coro, timeout=None):
         self.caps.append(timeout)
-        asyncio.run(coro)
+        result = asyncio.run(coro)
         if self.fail is not None:
             raise self.fail
+        return result
 
 
 class ClientTest(unittest.TestCase):
@@ -661,16 +665,24 @@ class _Hass:
 
 
 class _DumpClient:
-    def __init__(self, answer=None, error: Exception | None = None) -> None:
+    def __init__(self, answer=None, error: Exception | None = None, catalog=None) -> None:
         self.asked: list = []
+        self.catalogs = 0
         self._answer = answer
         self._error = error
+        self._catalog = catalog
 
     def read_air_to_water_sync(self, appliance):
         self.asked.append(appliance)
         if self._error is not None:
             raise self._error
         return self._answer
+
+    def command_catalog_payload(self, appliance):
+        self.catalogs += 1
+        if self._error is not None:
+            raise self._error
+        return copy.deepcopy(self._catalog)
 
 
 def _entry():
@@ -724,7 +736,7 @@ class DumpTest(unittest.TestCase):
                 client = _DumpClient({})
                 self.assertNotIn("air_to_water", _dump(client, data)[0])
                 self.assertNotIn("air_to_water", _device_dump(client, data, "id"))
-                self.assertEqual([], client.asked)
+                self.assertEqual(([], 0), (client.asked, client.catalogs))
 
     def test_the_zones_of_one_unit_are_read_once(self) -> None:
         data: dict = {}
@@ -746,7 +758,7 @@ class DumpTest(unittest.TestCase):
         data = _aw.snapshot(_aw.appliance())
         for client, reason in (
             (None, "no_session"),
-            (types.SimpleNamespace(), "no_session"),
+            (types.SimpleNamespace(), "client_error"),
             (_DumpClient(error=RuntimeError("x")), "client_error"),
         ):
             with self.subTest(client=client):
@@ -782,6 +794,96 @@ class DumpTest(unittest.TestCase):
                     {word},
                     {row["retrieve_appliance"] for row in found["setup_attributes"].values()},
                 )
+
+
+class RawFormTest(unittest.TestCase):
+    """The catalog as the cloud sent it, and the shadow values the engine respells."""
+
+    def _held(self, **kwargs):
+        """An appliance whose catalog was loaded into a client's repository."""
+        repository = CommandCatalogRepository(None, "en")
+        app = _aw.appliance(info=INFO, repository=repository, **kwargs)
+        client = HonClient.__new__(HonClient)
+        client._command_catalog_repository = repository
+        client._run_on_hon_loop = _Loop()
+        return app, client
+
+    def test_the_client_hands_over_the_catalog_it_holds(self) -> None:
+        app, client = self._held()
+        payload = client.command_catalog_payload(app)
+        self.assertEqual(_aw.FIXTURE["commands"], payload)
+        self.assertEqual([budget.CLOSE], client._run_on_hon_loop.caps)
+        payload.clear()
+        self.assertEqual(_aw.FIXTURE["commands"], client.command_catalog_payload(app))
+
+    def test_an_appliance_with_no_catalog_gives_none(self) -> None:
+        _app, client = self._held()
+        other = _aw.appliance(info={**INFO, "macAddress": "00-11-22-33-44-55"})
+        self.assertIsNone(client.command_catalog_payload(other))
+
+    def test_the_file_shows_the_rules_of_every_programme(self) -> None:
+        app = _aw.appliance(info=INFO)
+        catalog = copy.deepcopy(_aw.FIXTURE["commands"])
+        catalog["applianceModel"] = {"code": "SECRET-code", "id": 16600}
+        client = _DumpClient(_read(_Session()), catalog=catalog)
+        block = _dump(client, _aw.snapshot(app))[0]
+        section = block["air_to_water"]["raw_command_catalog"]
+        self.assertEqual("available", section["state"])
+        self.assertEqual({"code": "***", "id": 16600}, section["catalog"].pop("applianceModel"))
+        self.assertEqual(_aw.FIXTURE["commands"], section["catalog"])
+        self.assertNotIn(MAC, json.dumps(block))
+
+    def test_no_catalog_is_said(self) -> None:
+        data = _aw.snapshot(_aw.appliance())
+        for client in (None, _DumpClient(_read(_Session())),
+                       _DumpClient(error=RuntimeError("x"))):
+            with self.subTest(client=client):
+                section = _dump(client, data)[0]["air_to_water"]
+                self.assertEqual({"state": "not_available"}, section["raw_command_catalog"])
+
+    def test_a_failed_catalog_does_not_cost_the_reads(self) -> None:
+        client = _DumpClient(_read(_Session()))
+        client.command_catalog_payload = mock.Mock(side_effect=RuntimeError("x"))
+        section = _dump(client, _aw.snapshot(_aw.appliance()))[0]["air_to_water"]
+        self.assertEqual("ok", section["reads"]["zones"]["outcome"])
+        self.assertEqual({"state": "not_available"}, section["raw_command_catalog"])
+
+    def test_the_catalog_of_one_unit_is_printed_once(self) -> None:
+        data: dict = {}
+        for zone in (1, 2):
+            data.update(_aw.snapshot(_aw.appliance(info=INFO, zone=zone)))
+        client = _DumpClient(_read(_Session()), catalog={"settings": {}})
+        blocks = _dump(client, data)
+        self.assertEqual(
+            ["available", "shown_for_another_zone"],
+            [b["air_to_water"]["raw_command_catalog"]["state"] for b in blocks],
+        )
+        self.assertEqual(1, client.catalogs)
+
+    def _raw(self, shadow: dict) -> dict:
+        block = _dump(None, _aw.snapshot(_aw.appliance(shadow)))[0]
+        return block["air_to_water"]["raw_shadow_values"]
+
+    def test_only_the_values_the_dump_respells_are_repeated(self) -> None:
+        self.assertEqual({}, self._raw({}))
+        self.assertEqual({"errors": "00"}, self._raw({"errors": "00"}))
+        self.assertEqual(
+            {"tempZ1": "26,5", "machMode": "02", "tempDhw": "38.50"},
+            self._raw({"tempZ1": "26,5", "machMode": "02", "tempDhw": "38.50",
+                       "tempOutdoor": "-6.0", "workingMode": "2", "endTimeEcoMode": "07:00"}),
+        )
+
+    def test_a_null_shows_as_a_null(self) -> None:
+        app = _aw.appliance()
+        app.attributes["parameters"]["tempDhw"].update({"parNewVal": None})
+        block = _dump(None, _aw.snapshot(app))[0]
+        self.assertEqual({"tempDhw": None}, block["air_to_water"]["raw_shadow_values"])
+
+    def test_no_other_type_carries_the_raw_form(self) -> None:
+        entry = next(iter(_aw.snapshot(_aw.appliance({"errors": "00"})).values()))
+        text = json.dumps(_dump(_DumpClient({}), {"id": {**entry, "type": "HW"}}))
+        self.assertNotIn("raw_shadow_values", text)
+        self.assertNotIn("raw_command_catalog", text)
 
 
 if __name__ == "__main__":

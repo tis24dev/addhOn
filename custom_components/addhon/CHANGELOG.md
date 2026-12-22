@@ -28,7 +28,10 @@ the notes were generated automatically carry a link to their diff instead of a s
   energy statistics, the error log, the schedules and the zone configuration. The five
   requests go out only while the file is being made and only for this type, once each: a
   refused one is written down with its status and never starts a new sign-in. The names
-  of rooms, zones and schedules, account ids and the MAC address are not shown.
+  of rooms, zones and schedules, account ids and the MAC address are not shown. The file
+  also carries the command catalog as the cloud sent it, with the rules of every
+  program, and the reported values whose text the file would otherwise change (an error
+  code `00` shown as 0).
 - **Power on, power off and mode changes keep the air conditioner's settings**: on an
   air conditioner driven by programmes, these commands went out with the factory
   defaults, so the vertical louvre went back to position 5, the target temperature

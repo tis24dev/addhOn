@@ -91,6 +91,7 @@ from homeassistant.core import HomeAssistant
 
 from .client.air_to_water_forms import APPLIANCE as AW_READ_APPLIANCE
 from .client.air_to_water_forms import setup_attribute_sources
+from .client.engine.attributes import HonAttribute
 from .client.engine.cycle_log import is_identity_key
 from .client.transport.air_to_water_reads import all_not_run
 from .const import (
@@ -999,22 +1000,50 @@ _AIR_TO_WATER_CAVEAT = (
 )
 
 
-def _air_to_water_section(attribute_block: Mapping, reads: Mapping | None) -> dict:
+def _raw_shadow_values(attributes: Mapping) -> dict:
+    """The shadow values whose own text is not the one `attributes` prints (#158).
+
+    The engine turns a numeric text into a number, so the `errors` '00' the hOn app
+    compares against prints as 0. The text the cloud sent is still in the attribute.
+    """
+    raw = {
+        name: value._value
+        for name, value in attributes.items()
+        if isinstance(value, HonAttribute)
+    }
+    return {
+        name: text
+        for name, text in raw.items()
+        if str(text) != str(_jsonable(attributes[name]))
+    }
+
+
+def _air_to_water_section(
+    listed: Mapping, attributes: Mapping, extra: Mapping | None
+) -> dict:
     """What an air-to-water heat pump adds to its block (issue #158).
 
-    `reads` is what `_air_to_water_reads` brought back, None for a caller with no
-    client. The bodies were already reduced where they were read (`air_to_water_forms`).
+    `listed` is the `appliance_attributes` section. `extra` is what `_air_to_water_extra`
+    brought back, None for a caller with no client. The answers were already reduced
+    where they were read (`air_to_water_forms`).
     """
-    reads = all_not_run("no_session") if reads is None else reads
+    extra = _air_to_water_nothing("no_session") if extra is None else extra
     return {
         "caveat": _AIR_TO_WATER_CAVEAT,
         # The question the reads were added for: which source, if any, says how the
         # unit is connected.
         "setup_attributes": setup_attribute_sources(
-            attribute_block, reads[AW_READ_APPLIANCE]
+            listed, extra["reads"][AW_READ_APPLIANCE]
         ),
-        "reads": dict(reads),
+        "reads": dict(extra["reads"]),
+        "raw_shadow_values": _raw_shadow_values(attributes),
+        "raw_command_catalog": extra["catalog"],
     }
+
+
+def _air_to_water_nothing(reason: str, catalog: str = "not_available") -> dict:
+    """The shape of `_air_to_water_extra`, with nothing in it."""
+    return {"reads": all_not_run(reason), "catalog": {"state": catalog}}
 
 
 # The three sections below turn one opaque cloud datum into something a maintainer can
@@ -4678,8 +4707,8 @@ def _appliance_block(
     (`const.PROGRAM_OPTION_SOURCES`) about where each value came from (issue #138),
     trailing and None by default for the same reasons.
 
-    `air_to_water` is what the extra reads of an air-to-water heat pump brought back
-    (`_air_to_water_reads`), read only for that type and trailing for the same reasons.
+    `air_to_water` is what `_air_to_water_extra` brought back for an air-to-water heat
+    pump, read only for that type and trailing for the same reasons.
     """
     appliance = data.get("appliance")
     app_type = data.get("type")
@@ -4927,7 +4956,11 @@ def _appliance_block(
         "future_capabilities": future,
         # Last, being the longest and of one type only.
         **(
-            {"air_to_water": _air_to_water_section(appliance_attributes, air_to_water)}
+            {
+                "air_to_water": _air_to_water_section(
+                    appliance_attributes, attributes, air_to_water
+                )
+            }
             if app_type == APPLIANCE_AW
             else {}
         ),
@@ -6071,31 +6104,41 @@ async def _refresh_command_history(hass: HomeAssistant, entry: ConfigEntry, appl
         _LOGGER.debug("Diagnostics debug: command history re-read failed", exc_info=True)
 
 
-async def _air_to_water_reads(
+async def _air_to_water_extra(
     hass: HomeAssistant, entry: ConfigEntry, data: Mapping, seen: set[str]
 ) -> dict | None:
-    """The extra reads of an air-to-water heat pump (issue #158), None for other types.
+    """The extra reads and the raw catalog of an AW (issue #158), None for other types.
 
     `seen` holds the MACs already read for this file: the cloud can list an appliance
-    as several zones, which are one unit to it. Never raises: with no client, or with
-    one that fails, the file says the reads did not run.
+    as several zones, which are one unit to it. With no client, or with one that fails,
+    the file says what it does not have.
     """
     if data.get("type") != APPLIANCE_AW:
         return None
-    try:
-        appliance = data.get("appliance")
-        entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
-        read = getattr(entry_data.get("client"), "read_air_to_water_sync", None)
-        if appliance is None or not callable(read):
-            return all_not_run("no_session")
-        mac = str(getattr(appliance, "mac_address", "") or "")
-        if mac and mac in seen:
-            return all_not_run("read_for_another_zone")
-        seen.add(mac)
-        return await hass.async_add_executor_job(read, appliance)
-    except Exception as err:  # noqa: BLE001 - a dump must degrade, never raise
-        _LOGGER.debug("Diagnostics debug: AW reads failed: %s", type(err).__name__)
-        return all_not_run("client_error")
+    appliance = data.get("appliance")
+    client = hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("client")
+    if appliance is None or client is None:
+        return _air_to_water_nothing("no_session")
+    mac = getattr(appliance, "mac_address", None)
+    if mac in seen:
+        return _air_to_water_nothing("read_for_another_zone", "shown_for_another_zone")
+    seen.add(mac)
+
+    async def _ask(method: str) -> dict | None:
+        try:
+            return await hass.async_add_executor_job(getattr(client, method), appliance)
+        except Exception as err:  # noqa: BLE001 - a dump must degrade, never raise
+            _LOGGER.debug(
+                "Diagnostics debug: %s failed: %s", method, type(err).__name__
+            )
+            return None
+
+    extra = _air_to_water_nothing("client_error")
+    if (reads := await _ask("read_air_to_water_sync")) is not None:
+        extra["reads"] = reads
+    if (catalog := await _ask("command_catalog_payload")) is not None:
+        extra["catalog"] = {"state": "available", "catalog": catalog}
+    return extra
 
 
 async def _command_catalog(hass: HomeAssistant, entry: ConfigEntry) -> dict:
@@ -6599,7 +6642,7 @@ async def async_get_config_entry_diagnostics(
                     now=now,
                     energy_counters=_energy_store(coordinator, appliance_id),
                     option_sources=_option_sources_store(coordinator, appliance_id),
-                    air_to_water=await _air_to_water_reads(
+                    air_to_water=await _air_to_water_extra(
                         hass, entry, data, air_to_water_seen
                     ),
                 )
@@ -6766,6 +6809,6 @@ async def async_get_device_diagnostics(
             now=now,
             energy_counters=_energy_store(coordinator, appliance_id),
             option_sources=_option_sources_store(coordinator, appliance_id),
-            air_to_water=await _air_to_water_reads(hass, entry, data, set()),
+            air_to_water=await _air_to_water_extra(hass, entry, data, set()),
         ),
     }
