@@ -9,6 +9,8 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 ## [Unreleased]
 
+## [5.32.0] - 2026-12-22
+
 **Changes**
 
 - **Washer phase 29 counts as the rotation after the cycle** (hOn app 2.33.5), like
