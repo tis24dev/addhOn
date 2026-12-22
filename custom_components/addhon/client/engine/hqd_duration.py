@@ -838,13 +838,8 @@ class _HqdEngine:
         return positive[0]
 
     def only_failed_terms(self) -> bool:
-        """After `remaining_time_global`: a term failed and none was worked out, and
-        the catalogue has no `remainingTime` to stand in."""
-        return (
-            self._failed_terms > 0
-            and self._worked_terms == 0
-            and math.isnan(self._validate(None))
-        )
+        """After `remaining_time_global`: a term failed and none was worked out."""
+        return self._failed_terms > 0 and self._worked_terms == 0
 
     def remaining_time_global(self) -> Any:
         """`remainingTimeGlobal` @1366644-1366760, as 2.33.5 @1323118-1323247 has it."""
@@ -897,9 +892,7 @@ class _HqdEngine:
             return self._validate(result)  # @1366752-1366756
 
 
-def _common_cycle_duration(
-    params: Any, ancillary: Any, attributes: Any, remaining_times: Any, has_table: bool = False
-):
+def _common_cycle_duration(params: Any, ancillary: Any, attributes: Any, remaining_times: Any):
     """`getCommonCycleDuration` @1366766-1366807: a Duration or None, all under try/catch.
 
     Formulas that cite themselves (`_FormulaCycle`, or a RecursionError on the way) are
@@ -907,15 +900,17 @@ def _common_cycle_duration(
     stack: no duration (issue #131 decision H2).
 
     One more departure from the app, on purpose (owner's decision of 2026-12-22): when
-    every term that had a say failed (`only_failed_terms`) and neither a table
-    (`has_table`, the dryer's) nor the catalogue gives a value, there is no duration.
-    The app 2.33.5 would show, and send, what is left of the formula's constants.
+    every term that had a say failed (`only_failed_terms`), what is left of the formula,
+    its constants, is dropped. The app 2.33.5 would show, and send, that minute or so.
+    As with the 2.30.7 app, the catalogue's `remainingTime` stands in first; without it
+    the result is None, which sends a dryer on to its tables, and otherwise there is
+    no duration.
     """
     try:
         engine = _HqdEngine(params, ancillary, attributes, remaining_times)
         result = engine.remaining_time_global()
-        if not has_table and engine.only_failed_terms():
-            return None
+        if engine.only_failed_terms():
+            result = engine._validate(None)  # the catalogue's value, NaN for none
         if not _string_is_numeric(result):  # @1366779-1366785
             return None
         duration = _moment_duration(result, "minutes")  # @1366786-1366792
@@ -1179,12 +1174,13 @@ def _cycle_duration_in_selection(
             )  # @1404292-1404306
             if _strict_equal(program_type, "SD") or _strict_equal(program_type, "D"):
                 selected = _assign(selected, {"dryProgFlag": "1"})  # @1404307-1404327
-            table = _hdry_cycles_duration(appliance_type, selected, ancillary, remaining_times)
             duration = _common_cycle_duration(
-                selected, mapped, attributes, remaining_times, has_table=table is not None
+                selected, mapped, attributes, remaining_times
             )  # @1404328-1404343
             if duration is None:
-                duration = table  # @1404344-1404359
+                duration = _hdry_cycles_duration(
+                    appliance_type, selected, ancillary, remaining_times
+                )  # @1404344-1404359
         else:
             duration = _hdry_cycles_duration(
                 appliance_type, selected, ancillary, remaining_times

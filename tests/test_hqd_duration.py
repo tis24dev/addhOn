@@ -253,11 +253,12 @@ class App2335DurationTest(unittest.TestCase):
         }
         self.assertEqual(5.0, _minutes(formulas, {"prCode": "1"}))
 
-    def test_a_catalogue_value_beside_unreadable_terms_keeps_the_app_answer(self) -> None:
+    def test_unreadable_terms_leave_the_catalogue_value(self) -> None:
+        # Not the 5 minutes of the formula's constant, which the app would show.
         formulas = {"remainingTime": "remainingTimeRinse+5", "remainingTimeRinse": "{broken"}
         catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
         self.assertEqual(
-            5.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+            63.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
         )
 
     def test_an_identifier_without_a_value_counts_as_zero(self) -> None:
