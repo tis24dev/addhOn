@@ -8,7 +8,8 @@ On HQD the hOn app does not read a programme's length off the catalogue's fixed
 carries `remainingTime = "remainingTimePrewash+remainingTimeMainWash+..."`, each term a
 JSON tree keyed by `prCode` and by the options (`mainWashTime`, `rinseIterations`,
 `spinSpeed`, ...), down to expressions such as `(rinseIterationTime+2)*(rinseIterations-1)`
-and `#name` references to other attributes. The chain, top to bottom (apk2 decomp.txt):
+and `#name` references to other attributes. The chain, top to bottom (apk2 decomp.txt,
+the 2.30.7 app; the lines marked 2.33.5 are apk3's):
 
     getProgramDuration            @2624910-2625244
     calculateOneProgramsDuration  @1401487-1401672
@@ -30,6 +31,12 @@ dashboard, puts the start at the end minus the duration (`HQDSchedule` @2586120)
 A port of the reference implementation checked against the decompiled code executed
 in Node: 0 differences over 40,000 random cases and 446 cases built from published
 dumps (apk2/analysis/issue131-wm-delay/2-motore-durata-hqd.md, strumenti/duration/).
+
+Haier corrected the engine in the 2.33.5 app, and this module follows it: a formula
+key matches a whole `|` part, `default` covers what nothing lists, an unset `optN` is
+'0' and is filled from the model's `options`, a term that fails is 0, `remainingTime4`
+is read, Keep Fresh adds nothing, and the wash-only washer-dryer counts no drying. The
+changed functions were checked against that version's bytecode executed in Node.
 Values follow the JavaScript model the decompiled code runs on: objects are dicts with
 string keys, numbers are floats, `_UNDEFINED` is `undefined` as opposed to None (null),
 and the coercions that decide a result (`Number()`, truthiness, `String()`) are kept.
@@ -70,6 +77,8 @@ _FLOAT_PREFIX = re.compile(
     r"[+-]?(?:Infinity|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
 )
 _DECIMAL_COMMA = re.compile(r"([0-9]),([0-9])")
+# A programme's option slot, `opt1`, `opt2`...: `/^opt\d+$/` (2.33.5 @1322411).
+_OPTION_SLOT = re.compile(r"opt[0-9]+")
 
 
 class _JSError(Exception):
@@ -381,17 +390,6 @@ def _json_parse(value: Any) -> Any:
         raise _JSSyntaxError(str(error)) from None
 
 
-def _json_has_pipe(value: Any) -> bool:
-    """`JSON.stringify(value).includes('|')`."""
-    if isinstance(value, str):
-        return "|" in value
-    if isinstance(value, dict):
-        return any("|" in key or _json_has_pipe(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_json_has_pipe(item) for item in value)
-    return False
-
-
 def _replace_first(text: str, pattern: str, replacement: str) -> str:
     """`String.prototype.replace(string, string)`: first match, `$$ $& $\\` $'` patterns."""
     index = text.find(pattern)
@@ -625,6 +623,9 @@ class _HqdEngine:
         self._attributes = attributes
         self._remaining_times = remaining_times
         self._depth = 0
+        self._failed_terms = 0
+        self._worked_terms = 0
+        self._no_results = 0  # expressions that came to NaN, which `_search` reads as 0
 
     def _enter(self) -> None:
         self._depth += 1
@@ -661,7 +662,7 @@ class _HqdEngine:
         return node
 
     def _resolve(self, name: Any, from_remaining_times: bool = False) -> Any:
-        """`resolveParameters` @1365869-1366003."""
+        """`resolveParameters` @1365869-1366003; `optN` since 2.33.5 @1322350-1322501."""
         if _typeof(name) == "string" and "#" in name:  # @1365887-1365895
             value = _UNDEFINED if _nullish(self._attributes) else _get(self._attributes, name[1:])
             resolved = value  # @1365960-1365970
@@ -683,7 +684,11 @@ class _HqdEngine:
             return _get(self._params, name)  # @1365938-1365947
         if not _nullish(self._ancillary) and _truthy(_get(self._ancillary, name)):  # @1365914-1365920
             return _get(self._ancillary, name)  # @1365928-1365937
-        return "round" if _strict_equal(name, "round") else _UNDEFINED  # @1365921-1365927
+        if _strict_equal(name, "round"):  # @1365921-1365927
+            return "round"
+        if _typeof(name) == "string" and _OPTION_SLOT.fullmatch(name):
+            return "0"  # an option slot nothing set (2.33.5 @1322411)
+        return _UNDEFINED
 
     @staticmethod
     def _numeric(value: Any) -> bool:
@@ -695,7 +700,8 @@ class _HqdEngine:
         return _js_round(_js_number(value)) if _truthy(rounded) else _js_number(value)
 
     def _search(self, node: Any, rounded: Any = _UNDEFINED) -> Any:
-        """`recursiveSearch` @1366018-1366287: only the first key other than `round` counts."""
+        """`recursiveSearch` @1366018-1366287, as 2.33.5 @1322503-1322756 has it: only the
+        first key other than `round` counts."""
         self._enter()
         try:
             return self._search_once(node, rounded)
@@ -711,6 +717,8 @@ class _HqdEngine:
                 if "remainingTime" in node and "remainingTimeSoftening" not in node:
                     return self._search(self._split_remaining_time(node), rounding)  # @1366055-1366074
                 result = self._calculate(node, rounding)  # @1366075-1366080
+                if _is_number(result) and math.isnan(result):
+                    self._no_results += 1
                 if _truthy(result):
                     return _js_round(result) if _truthy(rounding) else result  # @1366081-1366091
             return 0.0  # @1366284-1366286
@@ -724,11 +732,9 @@ class _HqdEngine:
                 return self._number(value, rounding)  # @1366258-1366275
             if _typeof(value) != "string":  # @1366137-1366141
                 if _typeof(resolved) != "undefined":  # @1366142-1366146
-                    if _json_has_pipe(value):  # @1366147-1366155
-                        chosen = self._search_right(resolved, value)  # @1366221-1366229
+                    chosen = self._search_right(resolved, value)  # 2.33.5 searchRightObject
+                    if chosen is not _UNDEFINED:
                         return self._search(_get(value, chosen), rounding)
-                    if _js_in(resolved, value):  # @1366156-1366160
-                        return self._search(_get(value, resolved), rounding)  # @1366211-1366220
                     if _js_in("default", value):  # @1366161-1366165
                         return self._search(_get(value, "default"), rounding)  # @1366202-1366210
                     if "suggestedLoad" in key and _truthy(resolved) and not _js_isnan(resolved):
@@ -736,19 +742,23 @@ class _HqdEngine:
                     return 0.0  # @1366198-1366201
                 if _js_in("undefined", value):  # @1366233-1366240
                     return self._search(_get(value, "undefined"), rounding)  # @1366241-1366249
+                if _js_in("default", value):  # since 2.33.5
+                    return self._search(_get(value, "default"), rounding)
                 return 0.0
             return self._calculate(value, rounding)  # @1366250-1366257
         return 0.0  # out of keys -> @1366284
 
     @staticmethod
-    def _search_right(name: Any, node: Any) -> str:
-        """`searchRightObject` @1366290-1366319: the LAST key containing the name."""
-        found = ""
+    def _search_right(name: Any, node: Any) -> Any:
+        """`searchRightObject`, 2.33.5 @1322758-1322794: the first key, `default` aside,
+        one of whose `|` parts is the value; `_UNDEFINED` for none."""
         needle = _js_string(name)
         for key in _object_keys(node):
-            if needle in key:  # @1366306-1366310
-                found = key
-        return found
+            if key != "default" and any(
+                part.strip(_JS_WHITESPACE) == needle for part in key.split("|")
+            ):
+                return key
+        return _UNDEFINED
 
     def _split_remaining_time(self, text: str) -> Any:
         """`splitRemainingTimeParam` @1366321-1366358."""
@@ -761,7 +771,8 @@ class _HqdEngine:
         return value
 
     def _calculate(self, expression: Any, rounded: Any = _UNDEFINED) -> Any:
-        """`calculateExpressions` @1366360-1366495; lexer errors propagate."""
+        """`calculateExpressions` @1366360-1366495, as 2.33.5 @1322840-1322968 has it;
+        lexer errors propagate."""
         self._enter()
         try:
             return self._calculate_once(expression, rounded)
@@ -784,9 +795,11 @@ class _HqdEngine:
                 except _JSError:
                     return _UNDEFINED  # @1366474-1366476
             resolved = self._resolve(token)  # @1366398-1366403
-            if not _truthy(resolved) or _js_isnan(resolved):  # @1366404-1366410
-                return _UNDEFINED
-            return _js_number(resolved)  # @1366411-1366414
+            if _truthy(resolved) and not _js_isnan(resolved):  # @1366404-1366410
+                return _js_number(resolved)  # @1366411-1366414
+            if resolved is _UNDEFINED or _strict_equal(resolved, ""):
+                return 0.0  # no value counts as zero since 2.33.5
+            return _UNDEFINED
 
         tokens = _lex(text, callback)  # @1366384-1366481
         if not _truthy(tokens):
@@ -797,13 +810,13 @@ class _HqdEngine:
             return 0.0  # @1366490-1366493
 
     def _remaining_time_attribute(self) -> Any:
-        """`getRemainingTimeAttribute` @1366497-1366539: remainingTime2, 3, then plain."""
+        """`getRemainingTimeAttribute`, 2.33.5 @1322970-1323046: remainingTime2, 4, 3,
+        then plain."""
         attributes = self._attributes
         chosen = _UNDEFINED if _nullish(attributes) else _get(attributes, "remainingTime")
-        if not _nullish(attributes) and _truthy(_get(attributes, "remainingTime3")):
-            chosen = _get(attributes, "remainingTime3")
-        if not _nullish(attributes) and _truthy(_get(attributes, "remainingTime2")):
-            chosen = _get(attributes, "remainingTime2")
+        for name in ("remainingTime3", "remainingTime4", "remainingTime2"):  # later wins
+            if not _nullish(attributes) and _truthy(_get(attributes, name)):
+                chosen = _get(attributes, name)
         return self._break_remaining_times(chosen, self._params)  # @1366533-1366538
 
     def _validate(self, result: Any) -> Any:
@@ -827,8 +840,12 @@ class _HqdEngine:
             return None  # @1366631-1366636
         return positive[0]
 
+    def only_failed_terms(self) -> bool:
+        """After `remaining_time_global`: a term failed and none was worked out."""
+        return self._failed_terms > 0 and self._worked_terms == 0
+
     def remaining_time_global(self) -> Any:
-        """`remainingTimeGlobal` @1366644-1366760."""
+        """`remainingTimeGlobal` @1366644-1366760, as 2.33.5 @1323118-1323247 has it."""
         formula = self._remaining_time_attribute()  # outside the try @1366646-1366655
         text = formula
         if _truthy(formula):  # @1366656-1366660
@@ -836,15 +853,33 @@ class _HqdEngine:
 
         def callback(token: str) -> Any:  # @1366669-1366722
             if not _truthy(token):
-                return _UNDEFINED
+                return 0.0
             name = token.replace("#", "", 1)  # @1366675-1366679
-            if not _nullish(self._attributes) and _truthy(_get(self._attributes, name)):
-                term = _json_parse(_get(self._attributes, name))  # @1366680-1366715
-            else:
-                term = _UNDEFINED if _nullish(self._params) else _get(self._params, token)
-                if not _truthy(term):  # @1366687-1366706
-                    term = _UNDEFINED if _nullish(self._ancillary) else _get(self._ancillary, token)
-            return self._search(term)  # @1366716-1366721
+            no_results = self._no_results
+            try:  # since 2.33.5 a term that throws, or is no finite number, is 0
+                term = _UNDEFINED
+                if not _nullish(self._attributes) and _truthy(_get(self._attributes, name)):
+                    term = _json_parse(_get(self._attributes, name))  # @1366680-1366715
+                else:
+                    term = _UNDEFINED if _nullish(self._params) else _get(self._params, token)
+                    if not _truthy(term):  # @1366687-1366706
+                        term = (
+                            _UNDEFINED
+                            if _nullish(self._ancillary)
+                            else _get(self._ancillary, token)
+                        )
+                value = self._search(term)  # @1366716-1366721; 0 for a NaN, noted
+            except _JSError:  # not `_FormulaCycle`: decision H2 stands
+                self._failed_terms += 1
+                return 0.0
+            if not (_is_number(value) and math.isfinite(value)):
+                self._failed_terms += 1
+                return 0.0
+            if value == 0 and self._no_results > no_results:
+                self._failed_terms += 1  # a 0 that stands for a NaN further down
+            elif _truthy(term) or _is_number(term):  # the number 0 is worked out too;
+                self._worked_terms += 1  # a term nothing files is neither
+            return value
 
         try:
             tokens = _lex(text, callback)
@@ -869,9 +904,19 @@ def _common_cycle_duration(params: Any, ancillary: Any, attributes: Any, remaini
     Formulas that cite themselves (`_FormulaCycle`, or a RecursionError on the way) are
     the JavaScript stack overflow, whose result in the app depends on the depth of its
     stack: no duration (issue #131 decision H2).
+
+    One more departure from the app, on purpose (owner's decision of 2026-12-22): when
+    every term that had a say failed (`only_failed_terms`), what is left of the formula,
+    its constants, is dropped. The app 2.33.5 would show, and send, that minute or so.
+    As with the 2.30.7 app, the catalogue's `remainingTime` stands in first; without it
+    the result is None, which sends a dryer on to its tables, and otherwise there is
+    no duration.
     """
     try:
-        result = _HqdEngine(params, ancillary, attributes, remaining_times).remaining_time_global()
+        engine = _HqdEngine(params, ancillary, attributes, remaining_times)
+        result = engine.remaining_time_global()
+        if engine.only_failed_terms():
+            result = engine._validate(None)  # the catalogue's value, NaN for none
         if not _string_is_numeric(result):  # @1366779-1366785
             return None
         duration = _moment_duration(result, "minutes")  # @1366786-1366792
@@ -1078,7 +1123,8 @@ def _cycle_duration_in_selection(
     _synthetic: Any = _UNDEFINED,
     dry_off: Any = _UNDEFINED,
 ):
-    """`getCycleDurationInSelection` @1403766-1404392: the washer and tumble-dryer branches.
+    """`getCycleDurationInSelection` @1403766-1404392, as 2.33.5 @1361837-1362542 has it:
+    the washer and tumble-dryer branches.
 
     The ancillaries the HQD engine reads are the CATALOGUE's (`catalogue.ancillaryParameters`),
     never the command's (@1404073-1404090, @1404292-1404306). A washer off HQD has the
@@ -1097,8 +1143,11 @@ def _cycle_duration_in_selection(
             catalogue, "ancillaryParameters", "programRules", "enumValues", "addWashDefaultTime", "stainType"
         )  # @1403824-1403851
     selected = params
-    if _js_number(_optional(params, "dryLevel")) > 0:  # @1403852-1403864
-        selected = _assign(params, {"dryTime": "0"})  # @1403865-1403872
+    if _truthy(params) and _js_in("permanentPressStatus", params):
+        # Keep Fresh adds nothing to the duration (2.33.5 @1361934).
+        selected = _assign(params, {"permanentPressStatus": "0"})
+    if _js_number(_optional(selected, "dryLevel")) > 0:  # @1403852-1403864
+        selected = _assign(selected, {"dryTime": "0"})  # @1403865-1403872
     program_type = _optional(catalogue, "ancillaryParameters", "programType", "fixedValue")
     attributes: Any = _UNDEFINED
     if (
@@ -1162,6 +1211,7 @@ def _cycle_duration_in_selection(
         _optional(attributes, "platform"), "HQD"
     ):  # @1404041-1404056
         return None
+    selected = _with_option_slots(selected, _optional(model, "options"))
     nodes = _optional(catalogue, "ancillaryParameters")
     mapped = _map_command_parameters({} if _nullish(nodes) else nodes, program_type, True)
     duration = _common_cycle_duration(
@@ -1172,8 +1222,23 @@ def _cycle_duration_in_selection(
     return duration
 
 
+def _with_option_slots(params: Any, options: Any) -> Any:
+    """The washer's parameters with every option slot of the model's `options`
+    (`optN` -> parameter name) holding that parameter's value, '0' for none; a slot
+    already among them is kept. 2.33.5 @1362162-1362235."""
+    if not _truthy(params) or not _truthy(options):
+        return params
+    out = params
+    for slot in _object_keys(options):
+        if _OPTION_SLOT.fullmatch(slot) and not _js_in(slot, params):
+            value = _get(params, _get(options, slot))
+            out = _assign(out, {slot: "0" if _nullish(value) else value})
+    return out
+
+
 def _one_programs_duration(argument: dict) -> dict:
-    """`calculateOneProgramsDuration` @1401487-1401672: `{'standard': d[, 'W+D' | 'D': d]}`."""
+    """`calculateOneProgramsDuration` @1401487-1401672 (2.33.5 @1357417-1357630):
+    `{'standard': d[, 'W+D' | 'D': d]}`."""
     appliance_type = _get(argument, "applianceType")
     remaining_times = _get(argument, "remainingTimes")
     attributes = _get(argument, "attributes")
@@ -1194,7 +1259,9 @@ def _one_programs_duration(argument: dict) -> dict:
         "remainingTimes": remaining_times,
     }
     model = {"applianceModel": {"attributes": attributes}, "options": options}
-    dry_off = _strict_equal(appliance_type, "WD") and _strict_equal(washing, "W+D")  # @1401573-1401586
+    dry_off = _strict_equal(appliance_type, "WD") and (
+        _strict_equal(washing, "W+D") or _strict_equal(washing, "W")  # 'W' since 2.33.5
+    )  # @1401573-1401586
     out = {
         "standard": _cycle_duration_in_selection(
             appliance_type, params, ancillary, catalogue, model, _UNDEFINED, dry_off
@@ -1258,6 +1325,7 @@ def programme_duration(
         stripped = _strip_td_wm_keys(catalogue_ancillary)  # @2625002-2625011
         mapped = _map_command_parameters(stripped, _optional(stripped, "programType", "fixedValue"))
         params = _strip_td_wm_keys(_js_value(dict(parameters)))
+        options = getattr(appliance, "options", None)
         argument = {
             "applianceType": getattr(appliance, "appliance_type", ""),
             "dictionaryParams": {"ancillaryParameters": stripped if _truthy(stripped) else None},
@@ -1273,7 +1341,7 @@ def programme_duration(
             },
             "remainingTimes": remaining_times if _truthy(remaining_times) else None,
             "attributes": _js_value(_attribute_rows(model_attributes)),
-            "options": _UNDEFINED,
+            "options": _js_value(options) if isinstance(options, Mapping) else _UNDEFINED,
         }  # @2625045-2625127
         durations = _one_programs_duration(argument)
         program_type = _optional(mapped, "programType")

@@ -17,6 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from .ac_command import (
+    ac_switch_withheld,
     async_send_settings,
     program_settings,
     settings_param,
@@ -638,6 +639,10 @@ def _appliance_switches(
         for desc in _SETTINGS_SWITCHES[app_type]:
             # capability-gate: only if the parameter exists in the settings command
             if settings_param(appliance, desc.param) is None:
+                continue
+            # Not where the schema withholds it (`AC_WITHHELD_SWITCHES`); the cleanup
+            # in __init__ removes it there.
+            if app_type == APPLIANCE_AC and ac_switch_withheld(appliance, desc.key):
                 continue
             found.append(HonSettingsSwitch(coordinator, appliance_id, desc, client))
             created.append(desc.key)

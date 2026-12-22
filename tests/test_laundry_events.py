@@ -40,6 +40,20 @@ class CycleTrackerTest(unittest.TestCase):
             events,
         )
 
+    def test_phase_29_is_a_care_phase_like_20(self) -> None:
+        events = _run([(0, "2", "11"), (60, "7", "29"), (600, "1", "0")])
+        self.assertEqual(
+            [(ev.PROGRAM_FINISHED, "care"), (ev.CARE_STARTED, None),
+             (ev.CARE_FINISHED, None), (ev.CYCLE_ENDED, None)],
+            events,
+        )
+
+    def test_moving_between_the_care_phases_ends_nothing(self) -> None:
+        events = _run([(0, "7", "20"), (10, "7", "29"), (20, "7", "20"), (30, "7", "29")])
+        self.assertEqual([], events)
+        events = _run([(0, "7", "29"), (10, "7", "10")])
+        self.assertEqual([(ev.CARE_FINISHED, None)], events)
+
     def test_the_first_reading_is_only_the_baseline(self) -> None:
         # Home Assistant starts during the care phase: nothing until it changes.
         tracker = ev.CycleTracker()

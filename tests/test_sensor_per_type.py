@@ -712,6 +712,25 @@ class WashPhaseTest(unittest.IsolatedAsyncioTestCase):
                 _, value = await self._phase("WM", raw, None)
                 self.assertEqual(expected, value)
 
+    async def test_the_phases_added_by_app_2_33_5(self) -> None:
+        # 29 (TUMBLING_START) is in both washer tables, 30 (WEIGHTING) only in the HQD
+        # one (apk3 decomp.txt `prPhaseToWashingPhase` and `...SuperDrum`).
+        for app_type, platform, raw, expected in (
+            ("WM", None, 29, "rotation_start"), ("WD", None, 29, "rotation_start"),
+            ("WM", "HQD", 29, "rotation_start"), ("WM", "HQD", 30, "weighing"),
+            ("WD", "HQD", 30, "weighing"), ("WM", None, 30, None),
+        ):
+            with self.subTest(app_type=app_type, platform=platform, raw=raw):
+                _, value = await self._phase(app_type, raw, platform)
+                self.assertEqual(expected, value)
+
+    async def test_dryer_phases_14_and_15_are_drying(self) -> None:
+        # HEAT_STROKE in app 2.30.7, DRYING in 2.33.5; only 1 is still heating.
+        for raw, expected in ((1, "heating"), (14, "drying"), (15, "drying")):
+            with self.subTest(raw=raw):
+                _, value = await self._phase("TD", str(raw), None)
+                self.assertEqual(expected, value)
+
     async def test_a_skipped_phase_shows_the_previous_one(self) -> None:
         for platform, raw, expected in ((None, 3, "washing"), (None, 8, "drying"), ("HQD", 8, "drying")):
             with self.subTest(platform=platform, raw=raw):

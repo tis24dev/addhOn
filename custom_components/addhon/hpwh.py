@@ -67,6 +67,17 @@ _JS_DAYS = (1, 2, 3, 4, 5, 6, 0)
 # `isM11`, decomp.txt:2327397-2327435). Only the plain branch is rebuilt below.
 _OTHER_SERIES = frozenset({"m7b", "m8b", "m11"})
 
+# M17/M18, new in app 2.33.5, keep a weekly eco programme of their own
+# (`day{1-7}SchedulePeriod{1-3}...`, apk3 decomp.txt:1508862-1509381) which is not
+# rebuilt: their eco state (apk3 decomp.txt:2216540-2216690) and their window are
+# unknown here. Kept out of `_OTHER_SERIES` on purpose: that set also removes the
+# controls and changes the vacation rule, and on these two they follow the plain series.
+_WEEK_SCHEDULE_SERIES = frozenset({"m17", "m18"})
+
+# The series whose temperature unit the panel can switch (`isSeriesWithSwitchableTempUnit`,
+# apk3 decomp.txt:1511270-1511290).
+_SWITCHABLE_UNIT_SERIES = frozenset({"m7", "m8", "m17", "m18"})
+
 
 def controls_supported(series: object) -> bool:
     """Whether the controls (water heater, boost switch, boost auto-off) apply.
@@ -330,6 +341,8 @@ def eco_window_text(
     sensors cannot disagree; None wherever that search gives up, the M7B/M8B/M11
     series included. The edges are the shadow strings as published.
     """
+    if series_key(series) in _WEEK_SCHEDULE_SERIES:
+        return None
     window = schedule_window(get, now, series_key(series))
     if window is None or not window[0] or not window[1]:
         return None
@@ -419,7 +432,7 @@ def heat_pump_state(
 ) -> str | None:
     """`getActiveStatus` for `ApplianceType.HW` (decomp.txt:2328690-2328900).
 
-    `get` reads one shadow attribute by name. Differs from the app in three places:
+    `get` reads one shadow attribute by name. Differs from the app in four places:
 
     - Eco, from the end of the day's last window to midnight (same windows every
       day): the app just opened shows WORKING (OFF when switched off), because its
@@ -435,6 +448,8 @@ def heat_pump_state(
       is None (unknown) unless the mode is AUTO or ELEC, the only two for which the
       app never consults the schedule. Guessing there would publish "working" for an
       appliance the app may be showing as scheduled.
+    - On M17/M18 switched on in Eco the answer is None too: the app reads their weekly
+      programme and `heatingStatus` there, neither rebuilt here.
     """
     # `getErrorCode` (decomp.txt:1353141): `errors`, or `error` when that is empty.
     errors = get("errors")
@@ -448,6 +463,11 @@ def heat_pump_state(
     mode = _APP_MODES.get(code(get("machMode")) or "")
     if series in _OTHER_SERIES and mode not in (_AUTO, _ELEC):
         return None
+    if series in _WEEK_SCHEDULE_SERIES and mode == _ECO:
+        # Off comes first in the app. No window is read here to make it "scheduled",
+        # on the hypothesis that these models publish no `opp1EcoDays`, so there is
+        # none to read: no dump has shown it.
+        return None if code(get("onOffStatus")) == "1" else HPWH_STATE_OFF
     window = schedule_window(get, now, series)
     # `getActiveValue` (decomp.txt:2328360-2328510), called with vacation = inactive.
     if mode in (_AUTO, _ELEC):
@@ -562,6 +582,20 @@ def temperature_block(get: Callable[[str], object]) -> str | None:
     return None
 
 
+def unit_block(get: Callable[[str], object], series: object) -> str | None:
+    """Why a new target is refused for its unit, or None.
+
+    A protection on a hypothesis, seen on no appliance: with `tempUnit` 1 app 2.33.5
+    reads and sends `tempSel` of M7/M8/M17/M18 in °F, limits 95-167 (apk3
+    decomp.txt:4102105-4102455), so the appliance may expect °F where this
+    integration sends °C. Every dump so far has `tempUnit` 0. The sterilization
+    temperature is not concerned: the app converts it back to °C before sending it.
+    """
+    if series_key(series) in _SWITCHABLE_UNIT_SERIES and code(get("tempUnit")) == "1":
+        return "hpwh_fahrenheit_unit"
+    return None
+
+
 def boost_block(get: Callable[[str], object], turning_on: bool) -> str | None:
     """Why the app would refuse the boost toggle, or None (OptionSettings)."""
     if _disabled(get):
@@ -600,6 +634,10 @@ def raise_refusal(reason: str | None) -> None:
     if reason == "hpwh_sterilization_running":
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="hpwh_sterilization_running"
+        )
+    if reason == "hpwh_fahrenheit_unit":
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="hpwh_fahrenheit_unit"
         )
     if reason == "hpwh_boost_at_target":
         raise HomeAssistantError(

@@ -13,6 +13,10 @@ decompiled app executed in Node on the real starts of the published dumps (Haier
 HW80-B14959TU1-S of #112/#131, HW90-B14387TU1-S of #112, Candy BP 49SBL8-FR of #112);
 the port matched it on all 54 and on 37,000 random cases
 (apk2/analysis/issue131-wm-delay/2-motore-durata-hqd.md, strumenti/duration/).
+
+Haier corrected the engine in 2.33.5 (apk3 decomp.txt:1322238-1323247). The expected
+values of `App2335DurationTest`, and of the Candy starts of the fixture, are those of
+that version's bytecode executed in Node on the same inputs.
 """
 from __future__ import annotations
 
@@ -159,6 +163,189 @@ class ProgrammeDurationTest(unittest.TestCase):
                 start["parameters"],
             )
         )
+
+
+def _minutes(formulas: dict, parameters: dict, *, kind: str = "WM", options=None,
+             ancillaries=None, remaining_times=None):
+    """The duration of a start under made-up formulas, on an HQD washer."""
+    attributes = {"platform": "HQD"}
+    for name, value in formulas.items():
+        attributes[name] = value if isinstance(value, str) else json.dumps(value)
+    appliance = types.SimpleNamespace(
+        appliance_type=kind, model_attributes=attributes, options=options or {}
+    )
+    category = types.SimpleNamespace(
+        ancillary_group=ancillaries or {}, remaining_times=remaining_times
+    )
+    return programme_duration(appliance, category, parameters)
+
+
+class App2335DurationTest(unittest.TestCase):
+    """What the 2.33.5 engine answers where the 2.30.7 one answered something else."""
+
+    SPIN = {"spinSpeed": {"0": 0, "400|600|800": 3, "1000": 4, "1200": 5}}
+
+    def _spin(self, parameters, tree=None):
+        return _minutes(
+            {"remainingTime": "remainingTimeFinalSpin+10",
+             "remainingTimeFinalSpin": tree or self.SPIN},
+            parameters,
+        )
+
+    def test_a_pipe_key_matches_a_whole_part_only(self) -> None:
+        # "0" is a substring of "1200": 2.30.7 took 5 minutes for no spin at all.
+        for speed, minutes in (("0", 10.0), ("600", 13.0), ("1200", 15.0)):
+            with self.subTest(spinSpeed=speed):
+                self.assertEqual(minutes, self._spin({"spinSpeed": speed}))
+
+    def test_spaces_around_a_pipe_are_not_part_of_the_value(self) -> None:
+        tree = {"spinSpeed": {"400 | 600": 3, "default": 7}}
+        for speed in ("400", "600"):
+            with self.subTest(spinSpeed=speed):
+                self.assertEqual(13.0, self._spin({"spinSpeed": speed}, tree))
+
+    def test_the_default_key_is_no_match_for_a_value(self) -> None:
+        # A value spelled "default" goes on to a key that lists it, not to the fallback.
+        tree = {"spinSpeed": {"default": 7, "default|1": 3}}
+        self.assertEqual(13.0, self._spin({"spinSpeed": "default"}, tree))
+
+    def test_default_covers_an_unlisted_and_an_absent_parameter(self) -> None:
+        tree = {"spinSpeed": {"400|600": 3, "default": 7}}
+        for parameters in ({"spinSpeed": "900"}, {"prCode": "1"}):
+            with self.subTest(parameters=parameters):
+                self.assertEqual(17.0, self._spin(parameters, tree))
+
+    def test_an_option_slot_reads_its_parameter_through_the_models_options(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimePrewash+40",
+            "remainingTimePrewash": {"opt1": {"0": 0, "default": "opt1+20"}},
+        }
+        options = {"opt1": "prewash"}
+        self.assertEqual(61.0, _minutes(formulas, {"prewash": "1"}, options=options))
+        self.assertEqual(40.0, _minutes(formulas, {"prewash": "0"}, options=options))
+
+    def test_an_absent_option_slot_is_zero(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimePrewash+40",
+            "remainingTimePrewash": {"opt1": {"0": 7, "default": 25}},
+        }
+        self.assertEqual(47.0, _minutes(formulas, {"prewash": "1"}))
+
+    def test_an_option_slot_already_among_the_parameters_is_kept(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimePrewash+40",
+            "remainingTimePrewash": {"opt1": {"0": 0, "default": 20}},
+        }
+        self.assertEqual(
+            60.0,
+            _minutes(formulas, {"opt1": "1", "prewash": "0"}, options={"opt1": "prewash"}),
+        )
+
+    def test_a_term_that_fails_counts_as_zero(self) -> None:
+        # One unreadable term took the whole formula down to the catalogue's 63.
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+            "remainingTimeMainWash": {"prCode": {"default": 30}},
+            "remainingTimeRinse": "{broken",
+        }
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        self.assertEqual(
+            35.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+        )
+
+    def test_only_unreadable_terms_and_no_fallback_is_no_duration(self) -> None:
+        # Where the app would show what is left of the formula, 5 minutes here, we show
+        # and send nothing: no term was really worked out.
+        cases = {
+            "not JSON": "{broken",
+            "not a finite number": {"prCode": {"default": "1/0"}},
+            "an unbalanced expression": {"prCode": {"default": "("}},
+        }
+        for name, term in cases.items():
+            with self.subTest(name):
+                formulas = {"remainingTime": "remainingTimeRinse+5", "remainingTimeRinse": term}
+                self.assertIsNone(_minutes(formulas, {"prCode": "1"}))
+
+    def test_one_term_really_worked_out_keeps_the_app_answer(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+            "remainingTimeMainWash": {"prCode": {"default": 0}},
+            "remainingTimeRinse": "{broken",
+        }
+        self.assertEqual(5.0, _minutes(formulas, {"prCode": "1"}))
+
+    def test_unreadable_terms_leave_the_catalogue_value(self) -> None:
+        # Not the 5 minutes of the formula's constant, which the app would show.
+        formulas = {"remainingTime": "remainingTimeRinse+5", "remainingTimeRinse": "{broken"}
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        self.assertEqual(
+            63.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+        )
+
+    def test_a_nested_expression_with_no_result_is_a_failed_term(self) -> None:
+        # The search turns the NaN of the leaf "0/0" into 0 before the term sees it.
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+            "remainingTimeMainWash": {"prCode": {"default": "0/0"}},
+            "remainingTimeRinse": "{broken",
+        }
+        self.assertEqual(
+            63.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+        )
+        self.assertIsNone(_minutes(formulas, {"prCode": "1"}))
+
+    def test_a_term_that_is_the_number_zero_is_worked_out(self) -> None:
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        for zero in ("0", {"prCode": {"default": "0"}}, {"prCode": {"default": "1-1"}}):
+            with self.subTest(zero=zero):
+                formulas = {
+                    "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+                    "remainingTimeMainWash": zero,
+                    "remainingTimeRinse": "{broken",
+                }
+                self.assertEqual(
+                    5.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+                )
+
+    def test_a_term_that_is_no_finite_number_counts_as_zero(self) -> None:
+        # Infinity and NaN, beside a term that is worked out.
+        for expression in ("1/0", "0/0"):
+            with self.subTest(expression=expression):
+                formulas = {
+                    "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+                    "remainingTimeMainWash": {"prCode": {"default": 30}},
+                    "remainingTimeRinse": {"prCode": {"default": expression}},
+                }
+                self.assertEqual(35.0, _minutes(formulas, {"prCode": "1"}))
+
+    def test_an_identifier_without_a_value_counts_as_zero(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+5",
+            "remainingTimeMainWash": {"prCode": {"default": "nothing+30"}},
+        }
+        self.assertEqual(35.0, _minutes(formulas, {"prCode": "1"}))
+
+    def test_remaining_time_4_wins_over_3_and_loses_to_2(self) -> None:
+        formulas = {"remainingTime": "9+1", "remainingTime3": "19+1", "remainingTime4": "29+1"}
+        self.assertEqual(30.0, _minutes(formulas, {"prCode": "1"}))
+        formulas["remainingTime2"] = "39+1"
+        self.assertEqual(40.0, _minutes(formulas, {"prCode": "1"}))
+
+    def test_keep_fresh_adds_no_minutes(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeAntiWrinkle+40",
+            "remainingTimeAntiWrinkle": {"permanentPressStatus": {"0": 0, "default": 1}},
+        }
+        self.assertEqual(40.0, _minutes(formulas, {"permanentPressStatus": "1"}))
+
+    def test_the_standard_duration_of_a_wash_only_washer_dryer_start_has_no_drying(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeMainDry+40",
+            "remainingTimeMainDry": {"dryProgFlag": {"0": 0, "default": 50}},
+        }
+        parameters = {"dryProgFlag": "1", "dryTime": "0", "dryLevel": "0"}
+        self.assertEqual(40.0, _minutes(formulas, parameters, kind="WD"))
 
 
 class LexerTest(unittest.TestCase):

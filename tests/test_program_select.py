@@ -787,10 +787,19 @@ class ProgramSelectAtRestTest(unittest.TestCase):
                 self.assertEqual("iot_wash_denim_jeans", self._entity(kind, machMode="7").current_option)
                 self.assertEqual("iot_wash_denim_jeans", self._entity(kind, machMode="1", prPhase="20").current_option)
 
+    def test_phase_29_is_not_rest_either(self) -> None:
+        # App 2.33.5 maps 29 to TUMBLING_START in both washer tables: the cycle's card
+        # stays, as at phase 20.
+        for kind in ("WM", "WD"):
+            with self.subTest(kind=kind):
+                self.assertEqual("hqd_eco_40_60", self._entity(kind, machMode="7", prPhase="29").current_option)
+                self.assertEqual("iot_wash_denim_jeans", self._entity(kind, machMode="1", prPhase="29").current_option)
+
     def test_the_tumbling_rule_is_the_washers_alone(self) -> None:
         for kind in ("TD", "DW"):
-            with self.subTest(kind=kind):
-                self.assertEqual("iot_wash_denim_jeans", self._entity(kind, machMode="7", prPhase="20").current_option)
+            for phase in ("20", "29"):
+                with self.subTest(kind=kind, phase=phase):
+                    self.assertEqual("iot_wash_denim_jeans", self._entity(kind, machMode="7", prPhase=phase).current_option)
 
     def test_a_start_target_the_list_lacks_falls_back_to_the_name(self) -> None:
         # Review of PR #139 (S6): the same rest state twice, with a running name that is

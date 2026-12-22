@@ -15,6 +15,7 @@ import asyncio
 import concurrent.futures
 import json
 import sys
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -2163,6 +2164,179 @@ class WatchdogResilienceTest(unittest.TestCase):
 
         self._drive([False] * 7, structural_failure)
         self.assertEqual(len(starts), 1)
+
+
+class SubscribeRefusedTest(unittest.TestCase):
+    """awscrt resolves the subscribe future even when the SUBACK refuses the topic:
+    the reason code (128 and above) is the only evidence. A refused topic is asked
+    three times per connection, as app 2.33.5 does, then left until the next one."""
+
+    def _client(self, script: dict):
+        """`script`: {topic: [reason codes in order, the last one repeating]}; a
+        code "stall" is a SUBACK that never comes."""
+        import awscrt
+        awscrt.mqtt5.SubscribePacket = lambda subs: ("pkt", subs)
+        awscrt.mqtt5.Subscription = lambda topic: topic
+        asked: list = []
+
+        class C:
+            def subscribe(self, packet):
+                topic = packet[1][0]
+                asked.append(topic)
+                codes = script[topic]
+                code = codes.pop(0) if len(codes) > 1 else codes[0]
+                fut: concurrent.futures.Future = concurrent.futures.Future()
+                if code != "stall":
+                    fut.set_result(types.SimpleNamespace(reason_codes=[code]))
+                return fut
+
+        m = NativeMqttClient(FakeHon([FakeAppliance(t) for t in script]), "MID")
+        m._client = C()
+        return m, asked
+
+    def _passes(self, m, count: int) -> list:
+        with self.assertLogs(mqtt_module._LOGGER, "DEBUG") as logs:
+            mqtt_module._LOGGER.debug("start")
+            for _ in range(count):
+                _run(m._subscribe_missing())
+        return logs.records
+
+    @staticmethod
+    def _warnings(records) -> list:
+        return [r.getMessage() for r in records if r.levelname == "WARNING"]
+
+    def _watch(self, m, ticks: int):
+        """The real watchdog for `ticks` passes over a connection reported up."""
+        starts: list = []
+        intervals: list = []
+
+        async def fake_sleep(interval):
+            intervals.append(interval)
+            if len(intervals) > ticks:
+                raise asyncio.CancelledError
+            m._connection = True
+
+        async def start():
+            starts.append(True)
+
+        m._start = start  # type: ignore[assignment]
+        with patch.object(mqtt_module.asyncio, "sleep", fake_sleep):
+            with self.assertRaises(asyncio.CancelledError):
+                _run(m._watchdog())
+        return starts, intervals
+
+    def test_one_topic_refused_for_good_is_asked_three_times(self) -> None:
+        m, asked = self._client({"ok": [0], "refused": [135], "qos1": [1]})
+        records = self._passes(m, 6)
+        self.assertEqual(m._subscribed_topics_set, {"ok", "qos1"})
+        self.assertEqual(asked.count("refused"), 3)
+        self.assertEqual(len(self._warnings(records)), 1)
+        self.assertIn("135", self._warnings(records)[0])
+        attempts = [r for r in records if r.levelname == "DEBUG" and "135" in r.getMessage()]
+        self.assertEqual(len(attempts), 2)
+
+    def test_all_topics_refused_never_rebuild_the_client(self) -> None:
+        m, asked = self._client({"a": [128], "b": [135]})
+        with self.assertLogs(mqtt_module._LOGGER, "DEBUG") as logs:
+            starts, intervals = self._watch(m, 12)
+        self.assertEqual(starts, [])
+        self.assertEqual((asked.count("a"), asked.count("b")), (3, 3))
+        self.assertEqual(len(self._warnings(logs.records)), 2)
+        self.assertEqual(set(intervals), {mqtt_module._WATCHDOG_INTERVAL})
+
+    def test_a_refusal_that_passes_at_the_second_attempt_warns_nothing(self) -> None:
+        m, asked = self._client({"t": [135, 0]})
+        records = self._passes(m, 4)
+        self.assertEqual(m._subscribed_topics_set, {"t"})
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(self._warnings(records), [])
+
+    def test_a_new_connection_starts_from_zero(self) -> None:
+        for lifecycle in ("_on_link_dropped", "_on_link_failed", "_stop_client"):
+            with self.subTest(lifecycle):
+                m, asked = self._client({"t": [135]})
+                self._passes(m, 5)
+                self.assertEqual(len(asked), 3)
+                client = m._client
+                if lifecycle == "_stop_client":
+                    m._stop_client()
+                    m._client = client
+                else:
+                    getattr(m, lifecycle)(None, m._generation)
+                records = self._passes(m, 5)
+                self.assertEqual(len(asked), 6)
+                self.assertEqual(len(self._warnings(records)), 1)
+
+    def test_a_stall_still_warns_each_time_and_rebuilds(self) -> None:
+        for script in ({"t": ["stall"]}, {"t": ["stall"], "refused": [135]}):
+            with self.subTest(topics=sorted(script)):
+                m, asked = self._client(script)
+                with patch.object(mqtt_module, "_SUBSCRIBE_TIMEOUT", 0.001):
+                    with self.assertLogs(mqtt_module._LOGGER, "DEBUG") as logs:
+                        starts, _ = self._watch(m, 4)
+                self.assertEqual(starts, [True])
+                stalls = [w for w in self._warnings(logs.records) if "subscribe failed" in w]
+                self.assertEqual(len(stalls), asked.count("t"))
+                self.assertGreaterEqual(len(stalls), 4)
+
+    def _late_refusal(self, before_answer=lambda m: None):
+        """A client whose first SUBACK (135) comes later, from another thread, as
+        awscrt's does; the next ones are immediate."""
+        m, asked = self._client({"t": [135]})
+        immediate = m._client.subscribe
+        timers: list = []
+
+        def subscribe(packet):
+            if timers:
+                return immediate(packet)
+            asked.append(packet[1][0])
+            fut: concurrent.futures.Future = concurrent.futures.Future()
+
+            def answer() -> None:
+                before_answer(m)
+                fut.set_result(types.SimpleNamespace(reason_codes=[135]))
+
+            timers.append(threading.Timer(0.02, answer))
+            timers[0].start()
+            return fut
+
+        m._client.subscribe = subscribe
+        return m, asked
+
+    def test_a_refusal_answered_later_from_another_thread_is_seen(self) -> None:
+        m, asked = self._late_refusal()
+        _run(m._subscribe_missing())
+        self.assertEqual(m._subscribed_topics_set, set())
+        self.assertEqual(m._refusals, {"t": 1})
+        self._passes(m, 4)
+        self.assertEqual(len(asked), 3)
+
+    def test_a_refusal_of_a_connection_lost_meanwhile_does_not_count(self) -> None:
+        def drop_and_reconnect(m) -> None:
+            m._on_link_dropped(None, m._generation)
+            m._on_link_up(None, m._generation)
+
+        m, asked = self._late_refusal(drop_and_reconnect)
+        _run(m._subscribe_missing())
+        self.assertEqual(m._refusals, {})
+        self._passes(m, 5)
+        # The one in flight, then three of the new connection.
+        self.assertEqual(len(asked), 4)
+
+    def test_only_refusals_of_the_current_connection_are_an_answer(self) -> None:
+        # The watchdog reads True as "the connection is alive" and resets its counters.
+        def drop_and_reconnect(m) -> None:
+            m._on_link_dropped(None, m._generation)
+            m._on_link_up(None, m._generation)
+
+        m, _ = self._late_refusal(drop_and_reconnect)
+        self.assertFalse(_run(m._subscribe_missing()))
+        self.assertTrue(_run(m._subscribe_missing()))
+
+    def test_a_reason_code_awscrt_does_not_know_is_not_a_refusal(self) -> None:
+        m, _ = self._client({"t": [None]})
+        _run(m._subscribe_missing())
+        self.assertEqual(m._subscribed_topics_set, {"t"})
 
 
 class SubscribeNonBlockingTest(unittest.TestCase):

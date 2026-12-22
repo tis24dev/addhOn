@@ -44,6 +44,7 @@ APPLIANCE_HO  = "HO"      # Hood
 APPLIANCE_KT  = "KT"      # Coffee machine / kettle
 APPLIANCE_WH  = "WH"      # Water heater
 APPLIANCE_HW  = "HW"      # Heat-pump water heater (the app's HPWH, issue #113)
+APPLIANCE_AW  = "AW"      # Air-to-water heat pump (the app's ATW, issue #158)
 APPLIANCE_RVC = "RVC"     # Robot vacuum cleaner
 
 # The types whose `startProgram` carries a CATALOGUE of programmes: a program select,
@@ -330,7 +331,12 @@ AC_PROGRAM_SIMPLE_START = "iot_simple_start"
 # value. The app's own label fns (verified against the decompiled control flow):
 #   VERTICAL  (getVerticalFanDirectionLabel, decomp.txt:2533064-2533104):
 #       8         -> VERTICAL_SWING ; 2,4,5,6,7 -> VERTICAL_FIXED (angles)
-#       1,3       -> HEALTH_AIR_FLOW (not in the setter enum on any observed model)
+#       1,3       -> HEALTH_AIR_FLOW (in the setter enum of the AS35SBBHRA-MB,
+#                    AS50SDBHRA-MB and AS25SBBHRA-MB, enum 1-8, issue #147 dumps)
+# App 2.33.5 names four vertical positions, "Smart Air Flow" (apk3 decomp.txt:1025686-
+# 1025716): 1 ceiling, 3 carpet, 5 boost, 9 surround (9 is in no dump yet). Only the
+# translated text carries the names: the options stay "1", "3", "9" and "position_5",
+# which automations use.
 #   HORIZONTAL (getHorizontalFanDirectionLabel, decomp.txt:2532971-2532976):
 #       7         -> HORIZONTAL_SWING ; any other (0,3,4,5,6) -> HORIZONTAL_FIXED
 # So the single swing value is 8 on the vertical axis and 7 on the horizontal axis; every
@@ -350,12 +356,15 @@ AC_PROGRAM_SIMPLE_START = "iot_simple_start"
 # SEPARATE translation_keys so the overlapping numbers 4/5/6/7 -- and each axis' own "swing"
 # key -- live in disjoint state blocks and never collide.
 FAN_DIR_V_LABELS = {
+    "1": "1",
     "2": "position_2",
+    "3": "3",
     "4": "position_4",
     "5": "position_5",
     "6": "position_6",
     "7": "position_7",
     "8": "swing",
+    "9": "9",
 }
 FAN_DIR_H_LABELS = {
     "0": "position_0",
@@ -447,6 +456,7 @@ WASHING_PHASE_MAP = {
     "16": "washing",
     "20": "rotation_start",
     "24": "refresh",
+    "29": "rotation_start",
 }
 # Washers and washer-dryers on the HQD platform (#112). The app reads a table of its own
 # there, `prPhaseToWashingPhaseSuperDrum` (apk2 decomp.txt:1003829-1003905, chosen by
@@ -479,6 +489,8 @@ WASHING_PHASE_MAP_HQD = {
     "25": "washing",
     "26": "heating",
     "27": "washing",
+    "29": "rotation_start",
+    "30": "weighing",
 }
 TUMBLE_DRYER_PHASE_MAP = {
     "0": "ready",
@@ -486,8 +498,8 @@ TUMBLE_DRYER_PHASE_MAP = {
     "2": "drying",
     "3": "cooling",
     "13": "cooling",
-    "14": "heating",
-    "15": "heating",
+    "14": "drying",
+    "15": "drying",
     "16": "cooling",
     "18": "rotation",
     "19": "drying",

@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Água quente disponível"
       },
+      "zone1_water_temp": {
+        "name": "Temperatura da água da zona 1"
+      },
+      "zone1_water_target": {
+        "name": "Temperatura alvo da água da zona 1"
+      },
+      "dhw_temp": {
+        "name": "Temperatura da água quente sanitária"
+      },
+      "dhw_target_temp": {
+        "name": "Temperatura alvo da água quente sanitária"
+      },
+      "air_to_water_mode": {
+        "name": "Modo selecionado",
+        "state": {
+          "auto": "Auto",
+          "cool": "Arrefecimento",
+          "heat": "Aquecimento",
+          "dhw": "Água quente",
+          "pool": "Piscina",
+          "heat_pool": "Aquecimento + piscina",
+          "auto_dhw": "Auto + água quente",
+          "cool_dhw": "Arrefecimento + água quente",
+          "heat_dhw": "Aquecimento + água quente"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Funcionamento atual",
+        "state": {
+          "stopped": "Parado",
+          "cool": "Arrefecimento",
+          "heat": "Aquecimento"
+        }
+      },
       "heat_pump_mode": {
         "name": "Modo",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Bloqueio para crianças"
+      },
+      "powered_on": {
+        "name": "Ligado"
+      },
+      "fast_dhw": {
+        "name": "Água quente rápida"
+      },
+      "turbo_active": {
+        "name": "Turbo ativo"
+      },
+      "quiet_active": {
+        "name": "Silencioso ativo"
+      },
+      "electric_heater_1": {
+        "name": "Resistência elétrica 1"
+      },
+      "electric_heater_2": {
+        "name": "Resistência elétrica 2"
       },
       "compressor_heating": {
         "name": "Aquecimento por compressor"
@@ -1344,12 +1396,15 @@
       "fan_direction_vertical": {
         "name": "Direção vertical do ar",
         "state": {
+          "1": "Teto",
           "position_2": "Posição 2",
+          "3": "Chão",
           "position_4": "Posição 4",
-          "position_5": "Posição 5",
+          "position_5": "Boost",
           "position_6": "Posição 6",
           "position_7": "Posição 7",
-          "swing": "Oscilação"
+          "swing": "Oscilação",
+          "9": "Envolvente"
         }
       },
       "fan_direction_horizontal": {
@@ -1471,6 +1526,9 @@
     },
     "hpwh_boost_at_target": {
       "message": "O boost não pode iniciar: a água já está à temperatura definida."
+    },
+    "hpwh_fahrenheit_unit": {
+      "message": "A temperatura não foi enviada: o termoacumulador está definido em Fahrenheit, o que ainda não é suportado. Defina Celsius no painel ou utilize a aplicação hOn."
     },
     "hpwh_set_temperature_operation_mode": {
       "message": "Defina o modo com set_operation_mode e depois a temperatura."

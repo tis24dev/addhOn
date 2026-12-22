@@ -138,6 +138,7 @@ def token_expiry(jwt: str) -> float | None:
 # cloud, so nothing in this lookup can be steered by a response.
 _CUSTOM_ATTRIBUTES = "custom_attributes"
 _PERSON_ACCOUNT_ID = "PersonAccountId"
+_COUNTRY = "Country"
 
 
 def token_person_account_id(jwt: str) -> str | None:
@@ -164,6 +165,19 @@ def token_person_account_id(jwt: str) -> str | None:
     custom = claims.get(_CUSTOM_ATTRIBUTES) if claims is not None else None
     value = custom.get(_PERSON_ACCOUNT_ID) if isinstance(custom, dict) else None
     return value if type(value) is str and value else None
+
+
+def token_country(jwt: str) -> str | None:
+    """The ``custom_attributes.Country`` claim of an id_token, trimmed, or None.
+
+    Where the hOn app takes the `country` it sends with its dashboard request
+    (`jwtCountry`, apk2 decomp.txt:3345958-3345995). Sent back to the same cloud, never
+    logged and never written to a diagnostics document.
+    """
+    claims = _jwt_claims(jwt)
+    custom = claims.get(_CUSTOM_ATTRIBUTES) if claims is not None else None
+    value = custom.get(_COUNTRY) if isinstance(custom, dict) else None
+    return (value.strip() or None) if isinstance(value, str) else None
 
 
 # The cognito token can live far less than the id token: 15 minutes against 8 hours on

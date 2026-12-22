@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Available hot water"
       },
+      "zone1_water_temp": {
+        "name": "Zone 1 water temperature"
+      },
+      "zone1_water_target": {
+        "name": "Zone 1 target water temperature"
+      },
+      "dhw_temp": {
+        "name": "Domestic hot water temperature"
+      },
+      "dhw_target_temp": {
+        "name": "Domestic hot water target temperature"
+      },
+      "air_to_water_mode": {
+        "name": "Selected mode",
+        "state": {
+          "auto": "Auto",
+          "cool": "Cooling",
+          "heat": "Heating",
+          "dhw": "Hot water",
+          "pool": "Pool",
+          "heat_pool": "Heating + pool",
+          "auto_dhw": "Auto + hot water",
+          "cool_dhw": "Cooling + hot water",
+          "heat_dhw": "Heating + hot water"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Current operation",
+        "state": {
+          "stopped": "Stopped",
+          "cool": "Cooling",
+          "heat": "Heating"
+        }
+      },
       "heat_pump_mode": {
         "name": "Mode",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Child lock"
+      },
+      "powered_on": {
+        "name": "Powered on"
+      },
+      "fast_dhw": {
+        "name": "Fast hot water"
+      },
+      "turbo_active": {
+        "name": "Turbo active"
+      },
+      "quiet_active": {
+        "name": "Quiet active"
+      },
+      "electric_heater_1": {
+        "name": "Electric heater 1"
+      },
+      "electric_heater_2": {
+        "name": "Electric heater 2"
       },
       "compressor_heating": {
         "name": "Compressor heating"
@@ -1344,12 +1396,15 @@
       "fan_direction_vertical": {
         "name": "Vertical fan direction",
         "state": {
+          "1": "Ceiling",
           "position_2": "Position 2",
+          "3": "Carpet",
           "position_4": "Position 4",
-          "position_5": "Position 5",
+          "position_5": "Boost",
           "position_6": "Position 6",
           "position_7": "Position 7",
-          "swing": "Swing"
+          "swing": "Swing",
+          "9": "Surround"
         }
       },
       "fan_direction_horizontal": {
@@ -1471,6 +1526,9 @@
     },
     "hpwh_boost_at_target": {
       "message": "Boost cannot start: the water is already at the set temperature."
+    },
+    "hpwh_fahrenheit_unit": {
+      "message": "The temperature was not sent: this water heater is set to Fahrenheit, which is not supported yet. Set it to Celsius on its panel, or use the hOn app."
     },
     "hpwh_set_temperature_operation_mode": {
       "message": "Set the mode with set_operation_mode, then the temperature."

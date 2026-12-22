@@ -51,6 +51,7 @@ from .client.engine.hqd_duration import delay_counts_to_end, started_programme_d
 from .const import (
     APPLIANCE_AC,
     APPLIANCE_AP,
+    APPLIANCE_AW,
     APPLIANCE_DW,
     APPLIANCE_FR,
     APPLIANCE_FRE,
@@ -120,6 +121,14 @@ from .air_purifier import (
     environment_available,
     filter_remaining,
     normalize_error,
+)
+from .air_to_water import (
+    MODES as AW_MODES,
+    OPERATIONS as AW_OPERATIONS,
+    error_code as aw_error_code,
+    mode_key as aw_mode_key,
+    operation_key as aw_operation_key,
+    water_temperature,
 )
 from .appliance_errors import (
     error_codes,
@@ -1415,6 +1424,59 @@ _HPWH_ENERGY: tuple[tuple[str, bool, bool], ...] = (
     ("heat_produced", False, True),
 )
 
+
+def _aw_water(key: str, attr: str, state_class=None) -> HonSensorEntityDescription:
+    return HonSensorEntityDescription(
+        key=key,
+        attr_key=attr,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=state_class,
+        value_fn=water_temperature,
+        gated=True,
+    )
+
+
+# Air-to-water heat pump (AW, the app's ATW; issue #158). Read-only. `tempZ1` is the
+# temperature of the zone's WATER (read at apk2 decomp.txt:4600862, titled
+# CURRENT_WATER_TEMP @4603038), not of the room, so it does not reuse `temp_zone1`. The
+# two targets are settings, not measurements: no state class.
+_AIR_TO_WATER: tuple[HonSensorEntityDescription, ...] = (
+    _aw_water("zone1_water_temp", "tempZ1", SensorStateClass.MEASUREMENT),
+    _aw_water("zone1_water_target", "tempSelZ1"),
+    _aw_water("dhw_temp", "tempDhw", SensorStateClass.MEASUREMENT),
+    _aw_water("dhw_target_temp", "tempSelDhw"),
+    _g_temp("temp_outdoor", "tempOutdoor"),
+    HonSensorEntityDescription(
+        key="air_to_water_mode",
+        attr_key="machMode",
+        icon="mdi:heat-pump-outline",
+        device_class=SensorDeviceClass.ENUM,
+        options=sorted(set(AW_MODES.values())),
+        value_fn=aw_mode_key,
+        gated=True,
+    ),
+    HonSensorEntityDescription(
+        key="air_to_water_operation",
+        attr_key="workingMode",
+        icon="mdi:heat-pump",
+        device_class=SensorDeviceClass.ENUM,
+        options=sorted(set(AW_OPERATIONS.values())),
+        value_fn=aw_operation_key,
+        gated=True,
+    ),
+    # The raw code: the app has no table for an AW and reads the text from the cloud's
+    # error log (`OutdoorError`, decomp.txt:2666258).
+    HonSensorEntityDescription(
+        key="errors",
+        attr_key="errors",
+        icon="mdi:alert-circle-outline",
+        value_fn=aw_error_code,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        gated=True,
+    ),
+)
+
 # Robot vacuum (RVC): battery, state, time, power, areas, errors.
 _VACUUM: tuple[HonSensorEntityDescription, ...] = (
     HonSensorEntityDescription(
@@ -1653,6 +1715,7 @@ SENSORS: dict[str, tuple[HonSensorEntityDescription, ...]] = {
     APPLIANCE_KT: _COFFEE,
     APPLIANCE_WH: _WATER_HEATER,
     APPLIANCE_HW: _HEAT_PUMP_WATER_HEATER,
+    APPLIANCE_AW: _AIR_TO_WATER,
     APPLIANCE_RVC: _VACUUM,
     APPLIANCE_LC: _LC,
 }

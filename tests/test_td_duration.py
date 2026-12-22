@@ -124,12 +124,42 @@ class DryerDurationTest(unittest.TestCase):
             136, programme_duration(other, self.mix, {"dryLevel": "4", "dryTime": "4"})
         )
 
+    BROKEN = {"platform": "HQD", "remainingTime": "remainingTime+1"}
+
     def test_unreadable_formulas_are_no_duration(self) -> None:
-        # HQD path with an unparseable formula and no table: the engine's JSON.parse of
-        # it throws a SyntaxError that remainingTimeGlobal absorbs (@1366726-1366728),
-        # validateResult finds no catalogue value (NaN), and the table fallback has no
-        # table: None, no exception.
-        hqd = _appliance(model_attributes={"platform": "HQD", "remainingTime": "remainingTime+1"})
+        # The only term is unreadable and nothing stands in for it. The app 2.33.5 counts
+        # it 0 and shows the constant, 1 minute; we deliberately do not (owner's decision
+        # of 2026-12-22): that minute was worked out of nothing and would be sent.
+        hqd = _appliance(model_attributes=self.BROKEN)
+        self.assertIsNone(
+            programme_duration(hqd, self.mix_without_table, {"dryLevel": "4", "dryTime": "4"})
+        )
+
+    def test_unreadable_formulas_leave_the_table(self) -> None:
+        # Not the app's 1 minute: the table, as the 2.30.7 app and addhOn until now.
+        hqd = _appliance(model_attributes=self.BROKEN)
+        self.assertEqual(
+            136, programme_duration(hqd, self.mix, {"dryLevel": "4", "dryTime": "4"})
+        )
+
+    def test_the_catalogue_value_wins_over_the_table(self) -> None:
+        # The order addhOn had: the formulas fall back to `remainingTime` before the
+        # dryer's tables are looked at.
+        tables = dict(
+            MODELS[ROE]["categories"]["PROGRAMS.TD.MIX_AND_DRY"]["remainingTimes"],
+            remainingTime={"typology": "fixed", "fixedValue": "63"},
+        )
+        category = _category(ROE, "PROGRAMS.TD.MIX_AND_DRY", remaining_times=tables)
+        self.assertEqual(
+            63,
+            programme_duration(
+                _appliance(model_attributes=self.BROKEN), category,
+                {"dryLevel": "4", "dryTime": "4"},
+            ),
+        )
+
+    def test_formulas_with_nothing_to_count_and_no_table_are_no_duration(self) -> None:
+        hqd = _appliance(model_attributes={"platform": "HQD", "remainingTime": "remainingTime*0"})
         self.assertIsNone(
             programme_duration(hqd, self.mix_without_table, {"dryLevel": "4", "dryTime": "4"})
         )

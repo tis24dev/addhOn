@@ -67,6 +67,7 @@ from .hpwh import (
     schedule_writes_supported,
     temperature_block,
     temperature_patch,
+    unit_block,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -414,6 +415,8 @@ class HonHeatPumpWaterHeater(HonBaseEntity, WaterHeaterEntity):
                 translation_domain=DOMAIN,
                 translation_key="hpwh_set_temperature_operation_mode",
             )
+        # Before the range check, whose Celsius limits would name the wrong fault.
+        raise_refusal(unit_block(self._get_attr, appliance_series(self._appliance)))
         value = kwargs.get(ATTR_TEMPERATURE)
         low, high, step = self._range()
         number = (

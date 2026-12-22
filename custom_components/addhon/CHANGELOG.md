@@ -11,6 +11,78 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Washer phase 29 counts as the rotation after the cycle** (hOn app 2.33.5), like
+  phase 20: "Keep Fresh" turns on, the program select keeps the program of the cycle,
+  and the care events fire. The Pause switch is unchanged.
+- **The "Energy saving", "Light" and "Half degree" switches are gone from air
+  conditioners that fix them off**: each is removed from Home Assistant only where the
+  appliance's command list leaves no way to turn it on. An automation or a dashboard
+  card that uses one of them has to be updated.
+- **A live-update topic the cloud refuses is retried**: the refusal was read as a
+  subscription, so that appliance stayed without live updates, with "Subscribed" in the
+  log. It is now asked again, up to three times per connection as the hOn app does,
+  then logged once as a warning and left until the next connection; polling is
+  unchanged.
+- **No temperature is sent to a heat-pump water heater set to Fahrenheit**: on the M7,
+  M8, M17 and M18 series with the panel in Fahrenheit, a new target is refused with a
+  message. The new hOn app works in Fahrenheit there; this is a precaution, not yet
+  seen on a real appliance. Power, mode changes and readings are unchanged.
+- **M17 and M18 heat-pump water heaters in Eco show an unknown state** (hOn app
+  2.33.5): they follow a weekly programme of their own that is not supported yet, so
+  the state sensor no longer reads "Working" there, and the eco window sensor is
+  unknown. Their controls are unchanged.
+- **Vertical louvre positions "1" and "3" now have a name** (hOn app 2.33.5): they are
+  shown as "Ceiling" and "Carpet", 9 as "Surround" and position 5 as "Boost". Only the
+  text changes: automations and scenes keep working with the same values.
+- **Cycle phases follow app 2.33.5**: a tumble dryer in phase 14 or 15 now reads
+  "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
+  sees those two. A washer or washer-dryer in phase 29 now reads "Rotation
+  start", and an HQD model in phase 30 reads "Weighing", instead of unknown.
+- **A washer-dryer start with a drying time no longer sends the dry level "0"** where
+  the model is not on the HQD platform: the current hOn app leaves the level out of such
+  a start. It is a rare case, reached with a programme or a saved favourite that holds
+  both values. HQD washer-dryers are unchanged.
+- **Keep Fresh and washer-dryer options count in a programme's duration as in the hOn
+  app**: Keep Fresh adds no minutes, the options a model writes as numbered slots are
+  now taken into account, and a wash-only washer-dryer cycle counts no drying.
+- **Programme durations on HQD washers and dryers follow the current hOn app**: Haier
+  corrected how the app works a duration out of the model's formulas, and addhOn had
+  copied the old way. On a Candy BP 49SBL8-FR a cycle estimated at 1 minute in the cycle
+  log now comes out at about half an hour or more. The same figure is used for the delayed
+  start of washers that count it to the end of the cycle and for the minutes sent with
+  a drying start: nothing changes there for the Haier models we have data for.
+- **Air-to-water heat pumps (type AW) have read-only sensors** (#158): the water and
+  target temperature of zone 1 and of the domestic hot water, the outdoor temperature,
+  the selected mode, what the unit is doing and its error code, plus whether it is on
+  and whether fast hot water, sterilization, eco, turbo, quiet and vacation mode are
+  active. The temperature of zone 1 is the one of its water, not of the room. A water
+  temperature of -30 °C or below shows as unknown for now, because what that value means
+  is not known yet. Two more sensors, "Electric heater 1" and "2", come disabled: their
+  meaning is guessed from the name. There are no controls, no zone 2 and no energy yet.
+- **The diagnostics file lists the attributes the account's appliance list gives each
+  appliance**, for every type: a new `appliance_attributes` section with all the names.
+  A value is shown only for keys known to be a version, a type or a heat pump's setup;
+  any other key, an account id included, gives just the type and length of its value.
+- **A MAC address written without separators no longer shows in the diagnostics file**: in
+  the attributes, the command history and the statistics of every type, one such as
+  `aabbccddeeff` is now hidden like one with ":" or "-", also when it is made of digits
+  alone and the file would print it as a number. An error register, which is made of the
+  same digits and can be as long, is left as it is.
+- **The diagnostics file of an air-to-water heat pump carries what the hOn app reads
+  about it** (#158): the attributes that say how zones and hot water are connected, the
+  energy statistics with the date the cloud last stored them, the error log, the
+  schedules and the zone configuration. The five
+  requests go out only while the file is being made and only for this type, once each: a
+  refused one is written down with its status and never starts a new sign-in. The names
+  of rooms, zones and schedules, account ids and the MAC address are not shown. The file
+  also carries the command catalog as the cloud sent it, with the rules of every
+  program, and the reported values whose text the file would otherwise change (an error
+  code `00` shown as 0).
+
+## [5.31.0] - 2026-12-20
+
+**Changes**
+
 - **Power on, power off and mode changes keep the air conditioner's settings**: on an
   air conditioner driven by programmes, these commands went out with the factory
   defaults, so the vertical louvre went back to position 5, the target temperature
@@ -94,8 +166,6 @@ the notes were generated automatically carry a link to their diff instead of a s
   a unit that is on is then turned off. With `fan_only` the temperature is ignored, as
   in the hOn app, and only the mode is applied. A temperature without a mode still
   leaves a unit that is off as it is.
-  the unit is then turned off. A temperature without a mode still leaves a unit that
-  is off as it is.
 - **An appliance removed from the hOn account is no longer polled**: it kept costing
   requests every minute, with a "Partial update" warning in the log each time. Once
   the account's appliance list confirms it is gone (two reads in a row, six hours
@@ -379,6 +449,18 @@ the notes were generated automatically carry a link to their diff instead of a s
   anti-crease) stops the drum but leaves the machine at the end of the cycle, and the
   switch read only the pause mode, so it stayed off. It now reads on there too, as the
   official app shows the cycle paused; after a Stop or at rest it stays off.
+- **Portuguese and Brazilian Portuguese translations are complete again**: the heat pump
+  water heater entities, the eco schedule service and their error messages showed in
+  English; they are now translated.
+- **German, Spanish, Polish and Dutch translations**: setup, options, entities, services,
+  error messages and repair notices are now shown in these four languages.
+- **The sign-in screen no longer shows a warning emoji**: the notice that the integration
+  is unofficial stays, as plain text, in every language.
+
+## [5.30.0] - 2026-11-12
+
+**Changes**
+
 - **The air conditioner energy sensor reads the counter in Wh; its value drops 1000 times**
   (#147): the appliances that meter report watt-hours and the sensor declared them as kWh,
   1000 times too much. It still shows kWh. **Existing installations:** at the update the
@@ -392,7 +474,6 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **The cleaning counters survive an empty or partial maintenance answer** (#138): each
   good answer is laid over the ones before, as the official app's store does, so a
   counter missing from one answer keeps its last value instead of going unknown.
-
 - **The maintenance read sends the appliance type too, as the official app does** (#138):
   the request for the cleaning counters carried only the appliance's address, the app's
   carries the type as well.
@@ -406,6 +487,11 @@ the notes were generated automatically carry a link to their diff instead of a s
   error code and no cleaning counters at alternate polls, the drum, filter and drawer
   cleaning binary sensors went unknown and the error fields entered the statistics. The
   diagnostics file says `maintenance_rejected` and the cycle timeline gets a row.
+
+## [5.29.0] - 2026-11-08
+
+**Changes**
+
 - **The Laundry Centre is supported, read-only** (#124): a Haier washer and dryer under one
   appliance is set up as one device with a Washer and a Dryer child device. Sensors: state,
   remaining time, programme name, phase, errors, totals and energy; binary sensors: remote
@@ -478,6 +564,11 @@ the notes were generated automatically carry a link to their diff instead of a s
   for every appliance with option entities: your pending choice, what the programme
   prescribes, the running cycle, the machine's report or the last command. Unlike the
   timeline, it starts over when the integration is reloaded.
+
+## [5.25.0] - 2026-09-11
+
+**Changes**
+
 - **Picking a programme now presets the options that programme calls for** (#98). With a
   programme selected and an option you have not touched, the switches, the dropdowns and
   the delayed start show what THAT programme prescribes instead of the settings the last
@@ -490,13 +581,6 @@ the notes were generated automatically carry a link to their diff instead of a s
   back. Re-selecting a programme now starts it at its own settings. The two ways to
   repeat a cycle are unchanged and are the ones the official app has: press start
   WITHOUT re-selecting the programme, or use a favourite, which is never rebuilt.
-- **Portuguese and Brazilian Portuguese translations are complete again**: the heat pump
-  water heater entities, the eco schedule service and their error messages showed in
-  English; they are now translated.
-- **German, Spanish, Polish and Dutch translations**: setup, options, entities, services,
-  error messages and repair notices are now shown in these four languages.
-- **The sign-in screen no longer shows a warning emoji**: the notice that the integration
-  is unofficial stays, as plain text, in every language.
 
 ## [5.24.0] - 2026-09-09
 

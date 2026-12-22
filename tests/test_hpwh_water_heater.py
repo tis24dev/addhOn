@@ -413,6 +413,47 @@ class WaterHeaterTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(entity.supported_features & feature.TARGET_TEMPERATURE)
 
 
+class FahrenheitPanelTest(unittest.IsolatedAsyncioTestCase):
+    """`tempUnit` 1 on M7/M8/M17/M18: app 2.33.5 sends `tempSel` in °F there.
+
+    No dump has it, so the refusal guards against a hypothesis: 60 meant as °C must
+    not reach an appliance that may expect 95-167.
+    """
+
+    async def _entity(self, series, **overrides):
+        appliance = _appliance()
+        appliance.model_attributes = {} if series is None else {"series": series}
+        rig = await _rig(appliance=appliance, onOffStatus=1, **overrides)
+        return rig.added[0]
+
+    async def test_a_temperature_is_refused_and_nothing_is_sent(self) -> None:
+        for series in ("m7", "M8", "m17", "m18"):
+            for unit in (1, "1", 1.0):
+                with self.subTest(series=series, unit=unit):
+                    entity = await self._entity(series, tempUnit=unit)
+                    with self.assertRaises(HomeAssistantError) as ctx:
+                        await entity.async_set_temperature(temperature=60)
+                    self.assertEqual(ctx.exception.translation_key, "hpwh_fahrenheit_unit")
+                    self.assertEqual(SENT, [])
+
+    async def test_power_and_mode_still_go_out(self) -> None:
+        entity = await self._entity("m8", tempUnit=1)
+        await entity.async_turn_off()
+        await entity.async_turn_on()
+        await entity.async_set_operation_mode("electric")
+        self.assertEqual(len(SENT), 3)
+
+    async def test_celsius_an_absent_unit_and_other_series_are_unchanged(self) -> None:
+        for series, overrides in (
+            ("m8", {"tempUnit": 0}), ("m8", {"tempUnit": "0"}), ("m8", {}),
+            ("m17", {}), ("x9", {"tempUnit": 1}), (None, {"tempUnit": 1}),
+        ):
+            with self.subTest(series=series, overrides=overrides):
+                entity = await self._entity(series, **overrides)
+                await entity.async_set_temperature(temperature=60)
+                self.assertEqual(SENT[0].values["tempSel"], "60")
+
+
 class BoostSwitchTest(unittest.IsolatedAsyncioTestCase):
     async def test_not_created_without_the_experimental_option(self) -> None:
         self.assertEqual(await _build_switches(experimental=False), [])

@@ -28,6 +28,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .client.transport.values import AUTH_BACKEND_SALESFORCE
 from .const import (
+    APPLIANCE_AC,
     ACCOUNT_DEVICE_SUFFIX,
     APPLIANCE_FR,
     APPLIANCE_FRE,
@@ -540,6 +541,11 @@ def _remove_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
       the id must have the clone shape AND its base must be a hob in the current
       snapshot, so a genuinely zoned appliance of another type keeps its entities.
 
+    - The AC "energy saving", "light" and "half degree" SWITCHES (unique_id
+      '<id>_<key>'), on a unit whose schema fixes them at '0' everywhere. Only on that
+      positive answer (`ac_command.ac_switch_withheld`): a catalog that cannot be read
+      keeps them.
+
     Without this cleanup there would be orphan 'unavailable' entities with the '?' badge.
 
     Deliberately NOT a rule here: the My Zone mode SENSOR ('<id>_my_zone_mode'). 5.21.0
@@ -565,6 +571,7 @@ def _remove_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
         for appliance_id in td_ids
         for suffix in _TD_REMOVED_SUFFIXES
     }
+    withheld_switches = _withheld_ac_switch_ids(coord_data)
     hob_ids = _hob_ids(coord_data)
     superseded_refs = _superseded_ref_program_ids(coord_data)
 
@@ -594,6 +601,13 @@ def _remove_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
             removed += 1
             _LOGGER.info(
                 "Removed invalid consumption entity for tumble dryer: id=%s",
+                redact_id(reg_entry.unique_id),
+            )
+        elif domain == "switch" and unique_id in withheld_switches:
+            registry.async_remove(reg_entry.entity_id)
+            removed += 1
+            _LOGGER.info(
+                "Removed a switch the appliance's schema fixes off: id=%s",
                 redact_id(reg_entry.unique_id),
             )
         elif (
@@ -836,6 +850,28 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
         )
 
     entry.async_on_unload(async_track_time_interval(hass, _check, INVENTORY_CHECK_INTERVAL))
+
+
+def _withheld_ac_switch_ids(coord_data) -> set[str]:
+    """unique_ids of the AC switches no longer built (`AC_WITHHELD_SWITCHES`)."""
+    from .ac_command import AC_WITHHELD_SWITCHES, ac_switch_withheld
+
+    withheld: set[str] = set()
+    for appliance_id, device in (coord_data or {}).items():
+        if not isinstance(device, dict) or device.get("type") != APPLIANCE_AC:
+            continue
+        for key in AC_WITHHELD_SWITCHES:
+            try:
+                if ac_switch_withheld(device.get("appliance"), key):
+                    withheld.add(f"{appliance_id}_{key}")
+            except Exception:  # noqa: BLE001 - a degraded schema must not cost a setup
+                _LOGGER.debug(
+                    "Setup debug: '%s' switch check failed for id=%s",
+                    key,
+                    redact_id(appliance_id),
+                    exc_info=True,
+                )
+    return withheld
 
 
 def _superseded_ref_program_ids(coord_data) -> set[str]:

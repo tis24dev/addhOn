@@ -591,6 +591,16 @@ class AirPurifierBinaryTableTest(unittest.TestCase):
                 ("HW", "sterilization_running"),
                 # Unknown to the app: on at anything but "0", like the sources.
                 ("HW", "defrost"),
+                # The air-to-water heat pump (#158): 0 and 1 only, any other code is
+                # unknown rather than off, in either numeric spelling.
+                *(
+                    ("AW", key)
+                    for key in (
+                        "powered_on", "fast_dhw", "sterilization_running",
+                        "eco_active", "turbo_active", "quiet_active",
+                        "vacation_active", "electric_heater_1", "electric_heater_2",
+                    )
+                ),
                 # Washer maintenance: `drumCleaning` / `filterCleaning` are the
                 # statistics counter `{tot, count, remaining, percentage}`, not a flag.
                 ("WM", "drum_clean_needed"),

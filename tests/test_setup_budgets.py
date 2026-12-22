@@ -450,6 +450,9 @@ class CallSiteTableIsCompleteTest(unittest.TestCase):
         "read_inventory_signature": "budget.APPLIANCE_LIST",
         # Two GETs of `cellar/v1` for the diagnostics dump (issue #149).
         "probe_wine_cellar_sync": "budget.CELLAR_PROBE",
+        # Five requests, each sent once and never signing in, for the diagnostics dump
+        # of an air-to-water heat pump (issue #158).
+        "read_air_to_water_sync": "budget.AW_READS_CAP",
         # One GET of `config/v1/troubleshooting` when an error code appears.
         "troubleshooting_sync": "budget.TROUBLESHOOTING",
         # One GET of the context of the appliance a command went to, per zone clone (B7-3).
@@ -457,6 +460,8 @@ class CallSiteTableIsCompleteTest(unittest.TestCase):
         "dispatch_patch_sync": "budget.COMMAND",
         "command_catalog_cache_snapshot": "budget.CLOSE",
         "command_catalog_census": "budget.CLOSE",
+        # No request: the catalog already held, for the dump of an AW (issue #158).
+        "command_catalog_payload": "budget.CLOSE",
         "_update_appliance_sync": "budget.APPLIANCE_POLL",
     }
 

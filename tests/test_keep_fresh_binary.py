@@ -103,6 +103,14 @@ class KeepFreshPhaseTest(unittest.IsolatedAsyncioTestCase):
         entity = await _keep_fresh(freshAirStatus="1", prPhase="20")
         self.assertIs(True, entity.is_on)
 
+    async def test_on_during_the_tumbling_start_of_phase_29(self) -> None:
+        # TUMBLING_START in both washer tables of app 2.33.5, the HQD one included,
+        # and the phase its ULTRA_FRESH title asks for.
+        for flag, mode, expected in (("1", "7", True), ("0", "7", False), ("1", "1", False)):
+            with self.subTest(flag=flag, mode=mode):
+                entity = await _keep_fresh(freshAirStatus=flag, prPhase="29", machMode=mode)
+                self.assertIs(expected, entity.is_on)
+
     async def test_off_without_a_phase(self) -> None:
         entity = await _keep_fresh(freshAirStatus="1", machMode="7")
         self.assertIs(False, entity.is_on)

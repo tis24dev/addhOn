@@ -408,6 +408,29 @@ class HeatPumpStateTest(unittest.TestCase):
             # And an error still wins before any of that.
             self.assertEqual(_state(_attrs(machMode=2, errors=3), series=series), "error")
 
+    def test_eco_is_unknown_on_the_weekly_schedule_series(self) -> None:
+        # M17/M18 (app 2.33.5) keep a weekly eco programme that is not rebuilt: in Eco
+        # neither "working" nor the opp windows may be read.
+        window = {"opp2EcoStartTime1": "04:00", "opp2EcoEndTime1": "06:00"}
+        for series in ("m17", "m18"):
+            for extra in ({}, window):
+                with self.subTest(series=series, extra=extra):
+                    attributes = _attrs(onOffStatus=1, machMode=2, **extra)
+                    self.assertIsNone(_state(attributes, series=series))
+                    attributes["onOffStatus"] = 0
+                    self.assertEqual(_state(attributes, series=series), "off")
+            # The other modes never read the schedule, and an error still wins.
+            self.assertEqual(_state(_attrs(onOffStatus=1), series=series), "working")
+            self.assertEqual(_state(_attrs(onOffStatus=1, machMode=4), series=series), "working")
+            self.assertEqual(_state(_attrs(machMode=2, errors=3), series=series), "error")
+
+    def test_the_weekly_schedule_series_keep_their_controls(self) -> None:
+        for series in ("M17", "m18"):
+            with self.subTest(series=series):
+                self.assertTrue(hpwh.controls_supported(series))
+                attributes = _attrs(machMode=4, vacStartDate="", vacEndDate="")
+                self.assertFalse(hpwh.vacation_active(mapping_getter(attributes), series))
+
     def test_an_active_mode_reports_working_before_sterilization(self) -> None:
         # The app checks the active mode first: AUTO with a cycle under way still
         # reads as working.
@@ -625,6 +648,11 @@ class EcoWindowTest(unittest.TestCase):
     def test_the_other_series_are_unknown(self) -> None:
         get = mapping_getter(_attrs(**_ISSUE115))
         self.assertIsNone(hpwh.eco_window_text(get, _at(3, 0), "m8b"))
+
+    def test_the_weekly_schedule_series_show_no_window(self) -> None:
+        get = mapping_getter(_attrs(**_ISSUE115))
+        for series in ("M17", "m18"):
+            self.assertIsNone(hpwh.eco_window_text(get, _at(3, 0), series), series)
 
     def test_the_attributes_of_the_115_schedule(self) -> None:
         self.assertEqual(
