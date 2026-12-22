@@ -17,6 +17,9 @@ Per appliance the dump carries, beyond the bare key list it used to emit:
                     which `tempZ*` keys the shadow carries. Without it, a
                     zone-indexing report (issue #75) needs a round trip to the
                     reporter before it can even be diagnosed.
+  * `appliance_attributes` - the attributes of this unit in the account's appliance
+                    list, as of setup: every name, and the values of the keys known to
+                    be a version or a type (`dump_mask`, issue #158);
   * `attributes`  - the attribute VALUES (telemetry/state), recursively redacted;
   * `statistics` / `attributes_overridden` - where those values came from.
                     `attributes` is the flat result of merging the statistics
@@ -110,6 +113,7 @@ from .const import (
     PROGRAM_PARAM_NAMES,
 )
 from .debug_utils import _MAC_RE, redact_id
+from .dump_mask import attribute_block
 from .hon_commands import SETTINGS_COMMANDS, param_range, param_values
 from .hpwh import (
     HPWH_DATE,
@@ -961,6 +965,27 @@ def _model_attributes(appliance) -> dict:
     if not isinstance(raw, Mapping):
         return {}
     return {str(name): value for name, value in raw.items()}
+
+
+_APPLIANCE_ATTRIBUTES_CAVEAT = (
+    "From the appliance list read when the integration was set up, not refreshed since. "
+    "Names are complete; a value is shown only for keys known to be a version or a "
+    "type, the others give type and length."
+)
+
+
+def _appliance_attributes(appliance) -> dict:
+    """The attributes of this UNIT in the account's appliance list (issue #158).
+
+    Neither the shadow nor the model catalogue: the hOn app decides from these what an
+    air-to-water heat pump is connected to (`configSetup`, `zone1Type`, ...). Every
+    type has them and their names are not all known, hence `dump_mask`'s allowed list.
+    """
+    return {
+        "as_of": "setup",
+        "caveat": _APPLIANCE_ATTRIBUTES_CAVEAT,
+        **attribute_block(getattr(appliance, "info", None)),
+    }
 
 
 # The three sections below turn one opaque cloud datum into something a maintainer can
@@ -4741,6 +4766,9 @@ def _appliance_block(
         # what stops the next section from being dropped wherever its patch happened
         # to apply cleanly.
         "model_attributes": model_attributes,
+        # What the account's list says of this unit, after what the catalogue says of
+        # the model: same kind of row, another source.
+        "appliance_attributes": _appliance_attributes(appliance),
         # The two option-vocabulary sections sit here, between `model_attributes` and the
         # reserved `zone_map` slot, because they are model-level catalogue data too -- one
         # is `applianceModel.options`, the other decodes a row of the map directly above --
