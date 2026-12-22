@@ -2165,6 +2165,46 @@ class WatchdogResilienceTest(unittest.TestCase):
         self.assertEqual(len(starts), 1)
 
 
+class SubscribeRefusedTest(unittest.TestCase):
+    """awscrt resolves the subscribe future even when the SUBACK refuses the topic:
+    the reason code (128 and above) is the only evidence."""
+
+    def _client(self, codes: dict):
+        import awscrt
+        awscrt.mqtt5.SubscribePacket = lambda subs: ("pkt", subs)
+        awscrt.mqtt5.Subscription = lambda topic: topic
+        asked: list = []
+
+        class C:
+            def subscribe(self, packet):
+                topic = packet[1][0]
+                asked.append(topic)
+                fut: concurrent.futures.Future = concurrent.futures.Future()
+                fut.set_result(types.SimpleNamespace(reason_codes=[codes[topic]]))
+                return fut
+
+        m = NativeMqttClient(FakeHon([FakeAppliance(t) for t in codes]), "MID")
+        m._client = C()
+        return m, asked
+
+    def test_a_refused_topic_stays_missing_and_is_retried(self) -> None:
+        codes = {"ok": 0, "refused": 135, "failed": 128, "qos1": 1}
+        m, asked = self._client(codes)
+        with self.assertLogs(mqtt_module._LOGGER, "DEBUG") as logs:
+            _run(m._subscribe_missing())
+        self.assertEqual(m._subscribed_topics_set, {"ok", "qos1"})
+        self.assertEqual(sum("Subscribed to topic" in line for line in logs.output), 2)
+        self.assertEqual(sum("135" in line for line in logs.output), 1)
+        del asked[:]
+        _run(m._subscribe_missing())
+        self.assertEqual(sorted(asked), ["failed", "refused"])
+
+    def test_a_reason_code_awscrt_does_not_know_is_not_a_refusal(self) -> None:
+        m, _ = self._client({"t": None})
+        _run(m._subscribe_missing())
+        self.assertEqual(m._subscribed_topics_set, {"t"})
+
+
 class SubscribeNonBlockingTest(unittest.TestCase):
     """#13: _subscribe must await the awscrt future (yield the loop) instead of a
     blocking .result(), preserving topic order and the timeout bound."""

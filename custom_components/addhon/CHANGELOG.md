@@ -11,6 +11,9 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **A live-update topic the cloud refuses is retried**: the refusal was read as a
+  subscription, so that appliance stayed without live updates, with "Subscribed" in the
+  log. It is now logged as a failure and tried again; polling is unchanged.
 - **No temperature is sent to a heat-pump water heater set to Fahrenheit**: on the M7,
   M8, M17 and M18 series with the panel in Fahrenheit, a new target is refused with a
   message. The new hOn app works in Fahrenheit there; this is a precaution, not yet

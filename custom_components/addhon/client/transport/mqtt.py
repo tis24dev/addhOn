@@ -63,6 +63,10 @@ _LOGGER = logging.getLogger(__name__)
 
 _WATCHDOG_INTERVAL = 5  # seconds
 _SUBSCRIBE_TIMEOUT = 10  # seconds
+# MQTT 5 SUBACK reason codes from 128 up refuse the subscription. awscrt does not turn
+# them into an error: it resolves the subscribe future with the SUBACK whenever one
+# arrives (awscrt 0.38.3, `s_on_subscribe_complete_fn` and `Client.subscribe`).
+_SUBACK_REFUSED = 128
 # Consecutive down ticks before the watchdog forces a full client rebuild. awscrt's
 # mqtt5 client auto-reconnects on its own (with backoff); rebuilding every tick would
 # tear that down and re-hit the AWS authorizer-token endpoint each cycle. Waiting for
@@ -871,13 +875,20 @@ class NativeMqttClient:
             # Fast-path already-resolved futures. This avoids a tiny wait_for timeout
             # racing the event-loop callback that copies the concurrent Future result.
             if future.done():
-                future.result()
+                suback = future.result()
             else:
-                await asyncio.wait_for(asyncio.wrap_future(future), _SUBSCRIBE_TIMEOUT)
+                suback = await asyncio.wait_for(
+                    asyncio.wrap_future(future), _SUBSCRIBE_TIMEOUT
+                )
         except asyncio.TimeoutError as err:
             # Attribute the stall to a stable code. No identity in the message
             # (the topic embeds the MAC) -> the bare timeout str only.
             raise HonCodedError(MQTT_SUBSCRIBE_TIMEOUT, str(err)) from err
+        # A code awscrt does not know reads as None, and is left as before.
+        for code in getattr(suback, "reason_codes", None) or ():
+            if code is not None and int(code) >= _SUBACK_REFUSED:
+                # No identity in the message: the topic embeds the MAC.
+                raise RuntimeError(f"SUBACK refused the topic, reason code {int(code)}")
         _LOGGER.info("Subscribed to topic %s", redact_topic(topic))
 
     async def _subscribe_missing(self) -> None:
