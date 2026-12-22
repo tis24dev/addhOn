@@ -228,18 +228,47 @@ class ValuesTest(unittest.TestCase):
 
     def test_decimals_are_not_a_mac(self) -> None:
         # Seen in a local file: a float with exactly twelve decimals.
-        for number in (1.900000000202, 0.123456789012, 1.234567890123e-05):
+        for number in (1.900000000202, 0.123456789012, 1.234567890123e-05, 112233445566.7):
             with self.subTest(number=number):
                 self.assertIs(number, dump_mask.clear(number))
         self.assertEqual("0.123456789012", dump_mask.clear("0.123456789012"))
 
     def test_an_error_register_is_a_bit_mask_and_not_a_mac(self) -> None:
         # '100000000000' is what a washer sent for an error (#138, 2026-11-21).
-        for name in ("errors", "WMerrors", "error", "errorZ1", "errorCode"):
+        for name in (
+            "errors", "error", "WMerrors", "TDerrors", "errorZ1", "errorZ6",
+            "errorProbe1", "errorProbe2", "errorsTempCon1", "errorsTempCon16",
+        ):
             for value in ("100000000000", 100000000000, "0004000000c0"):
                 with self.subTest(name=name, value=value):
                     self.assertEqual(value, dump_mask.without_mac(value, name))
         self.assertEqual("***", dump_mask.without_mac("100000000000", "sgType"))
+
+    def test_a_text_about_an_error_is_no_register(self) -> None:
+        for name in (
+            "errorDescription", "errorMessage", "lastErrorText", "errorCode", "errorType",
+            "last_error", "Errors", "errorsTempCon17", "myerrors", "errors2",
+        ):
+            for mac in ("aa:bb:cc:dd:ee:ff", "aa-bb-cc-dd-ee-ff", "aabbccddeeff"):
+                with self.subTest(name=name, mac=mac):
+                    text = f"unit {mac} not found"
+                    self.assertEqual(
+                        "unit *** not found", dump_mask.without_mac(text, name)
+                    )
+                    self.assertEqual("***", dump_mask.without_mac(mac, name))
+                    self.assertEqual("unit *** not found", dump_mask.clear(text, name))
+
+    def test_a_register_with_anything_but_hex_digits_in_it_is_no_mask(self) -> None:
+        for value, shown in (
+            ("aa:bb:cc:dd:ee:ff", "***"),
+            ("AA-BB-CC-DD-EE-FF", "***"),
+            ("aabb.ccdd.eeff", "***"),
+            ("aabbcc-ddeeff", "***"),
+            ("unit aabbccddeeff", "unit ***"),
+            ("00 aabbccddeeff", "00 ***"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(shown, dump_mask.without_mac(value, "errors"))
 
     def test_zeros_and_compact_dates_are_not_a_mac(self) -> None:
         for value in ("000000000000", "202611031400", "202611031400-0000001688"):
@@ -312,6 +341,22 @@ class PlainMacTest(unittest.TestCase):
         )
         self.assertEqual(
             {"x": "***", "washes": 43, "packageId": "***"}, block["statistics"]
+        )
+
+    def test_nor_from_a_text_about_an_error(self) -> None:
+        shadow = {
+            "errors": "aa:bb:cc:dd:ee:ff",
+            "errorDescription": "unit aabbccddeeff not found",
+            "lastErrorText": "unit aa:bb:cc:dd:ee:ff not found",
+        }
+        attributes = self._block(shadow)["attributes"]
+        self.assertEqual(
+            {
+                "errors": "***",
+                "errorDescription": "unit *** not found",
+                "lastErrorText": "unit *** not found",
+            },
+            {name: attributes[name] for name in shadow},
         )
 
     def test_every_other_value_is_printed_as_before(self) -> None:

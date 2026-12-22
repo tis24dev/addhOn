@@ -26,8 +26,8 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **A MAC address written without separators no longer shows in the diagnostics file**: in
   the attributes, the command history and the statistics of every type, one such as
   `aabbccddeeff` is now hidden like one with ":" or "-", also when it is made of digits
-  alone and the file would print it as a number. Error registers, which can be as long,
-  are left as they are.
+  alone and the file would print it as a number. An error register, which is made of the
+  same digits and can be as long, is left as it is.
 - **The diagnostics file of an air-to-water heat pump carries what the hOn app reads
   about it** (#158): the attributes that say how zones and hot water are connected, the
   energy statistics with the date the cloud last stored them, the error log, the

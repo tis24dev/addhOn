@@ -74,8 +74,14 @@ _NO_MAC_RE = re.compile(
     r"0+|20[0-9]{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9]"
 )
 # An error register is a mask of bits in hex digits, and gets as long as a MAC: a washer
-# sent '100000000000' (issue #138).
-_ERROR_NAME_RE = re.compile(r"error", re.IGNORECASE)
+# sent '100000000000' (issue #138). Both halves must hold: the whole name one of the
+# registers seen (the dumps, our tables, and the room thermostats of the app), and the
+# whole value hex digits. A text about an error is neither. What cannot be told apart is
+# a MAC without separators sent as the register itself.
+_ERROR_REGISTER_RE = re.compile(
+    r"errors?|(?:WM|TD)errors|errorZ[1-6]|errorProbe[12]|errorsTempCon(?:[1-9]|1[0-6])"
+)
+_BIT_MASK_RE = re.compile(r"[0-9A-Fa-f]+")
 # What a field name looks like: `airToWaterConfiguration`, `zone1`, `D`.
 _FIELD_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,39}")
 _LONG_NUMBER_RE = re.compile(r"[0-9]{5}")
@@ -108,8 +114,6 @@ def without_mac(value: Any, name: Any = "", sent: str | None = None) -> Any:
     """
     if value is None or isinstance(value, bool):
         return value
-    if isinstance(name, str) and _ERROR_NAME_RE.search(name):
-        return value
     if isinstance(value, float):
         if not value.is_integer():
             return value
@@ -117,6 +121,12 @@ def without_mac(value: Any, name: Any = "", sent: str | None = None) -> Any:
     else:
         text = str(value)
     text = text if sent is None else sent
+    if (
+        isinstance(name, str)
+        and _ERROR_REGISTER_RE.fullmatch(name)
+        and _BIT_MASK_RE.fullmatch(text)
+    ):
+        return value
     if _hide_macs(text) == text:
         return value
     return _hide_macs(value) if isinstance(value, str) else HIDDEN
