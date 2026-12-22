@@ -124,12 +124,18 @@ class DryerDurationTest(unittest.TestCase):
             136, programme_duration(other, self.mix, {"dryLevel": "4", "dryTime": "4"})
         )
 
-    def test_unreadable_formulas_are_no_duration(self) -> None:
-        # HQD path with an unparseable formula and no table: the engine's JSON.parse of
-        # it throws a SyntaxError that remainingTimeGlobal absorbs (@1366726-1366728),
-        # validateResult finds no catalogue value (NaN), and the table fallback has no
-        # table: None, no exception.
+    def test_an_unreadable_term_counts_as_zero(self) -> None:
+        # The term `remainingTime` cites an attribute that is no JSON: 2.30.7 gave up on
+        # the whole formula, 2.33.5 counts it 0 (apk3 decomp.txt:1323118) and keeps the
+        # rest, so the app shows 1 minute here.
         hqd = _appliance(model_attributes={"platform": "HQD", "remainingTime": "remainingTime+1"})
+        self.assertEqual(
+            1,
+            programme_duration(hqd, self.mix_without_table, {"dryLevel": "4", "dryTime": "4"}),
+        )
+
+    def test_formulas_with_nothing_to_count_and_no_table_are_no_duration(self) -> None:
+        hqd = _appliance(model_attributes={"platform": "HQD", "remainingTime": "remainingTime*0"})
         self.assertIsNone(
             programme_duration(hqd, self.mix_without_table, {"dryLevel": "4", "dryTime": "4"})
         )

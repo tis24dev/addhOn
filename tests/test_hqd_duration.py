@@ -13,6 +13,10 @@ decompiled app executed in Node on the real starts of the published dumps (Haier
 HW80-B14959TU1-S of #112/#131, HW90-B14387TU1-S of #112, Candy BP 49SBL8-FR of #112);
 the port matched it on all 54 and on 37,000 random cases
 (apk2/analysis/issue131-wm-delay/2-motore-durata-hqd.md, strumenti/duration/).
+
+Haier corrected the engine in 2.33.5 (apk3 decomp.txt:1322238-1323247). The expected
+values of `App2335DurationTest`, and of the Candy starts of the fixture, are those of
+that version's bytecode executed in Node on the same inputs.
 """
 from __future__ import annotations
 
@@ -160,6 +164,77 @@ class ProgrammeDurationTest(unittest.TestCase):
             )
         )
 
+
+def _minutes(formulas: dict, parameters: dict, *, kind: str = "WM", options=None,
+             ancillaries=None, remaining_times=None):
+    """The duration of a start under made-up formulas, on an HQD washer."""
+    attributes = {"platform": "HQD"}
+    for name, value in formulas.items():
+        attributes[name] = value if isinstance(value, str) else json.dumps(value)
+    appliance = types.SimpleNamespace(
+        appliance_type=kind, model_attributes=attributes, options=options or {}
+    )
+    category = types.SimpleNamespace(
+        ancillary_group=ancillaries or {}, remaining_times=remaining_times
+    )
+    return programme_duration(appliance, category, parameters)
+
+
+class App2335DurationTest(unittest.TestCase):
+    """What the 2.33.5 engine answers where the 2.30.7 one answered something else."""
+
+    SPIN = {"spinSpeed": {"0": 0, "400|600|800": 3, "1000": 4, "1200": 5}}
+
+    def _spin(self, parameters, tree=None):
+        return _minutes(
+            {"remainingTime": "remainingTimeFinalSpin+10",
+             "remainingTimeFinalSpin": tree or self.SPIN},
+            parameters,
+        )
+
+    def test_a_pipe_key_matches_a_whole_part_only(self) -> None:
+        # "0" is a substring of "1200": 2.30.7 took 5 minutes for no spin at all.
+        for speed, minutes in (("0", 10.0), ("600", 13.0), ("1200", 15.0)):
+            with self.subTest(spinSpeed=speed):
+                self.assertEqual(minutes, self._spin({"spinSpeed": speed}))
+
+    def test_default_covers_an_unlisted_and_an_absent_parameter(self) -> None:
+        tree = {"spinSpeed": {"400|600": 3, "default": 7}}
+        for parameters in ({"spinSpeed": "900"}, {"prCode": "1"}):
+            with self.subTest(parameters=parameters):
+                self.assertEqual(17.0, self._spin(parameters, tree))
+
+    def test_an_absent_option_slot_is_zero(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimePrewash+40",
+            "remainingTimePrewash": {"opt1": {"0": 7, "default": 25}},
+        }
+        self.assertEqual(47.0, _minutes(formulas, {"prewash": "1"}))
+
+    def test_a_term_that_fails_counts_as_zero(self) -> None:
+        # One unreadable term took the whole formula down to the catalogue's 63.
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+            "remainingTimeMainWash": {"prCode": {"default": 30}},
+            "remainingTimeRinse": "{broken",
+        }
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        self.assertEqual(
+            35.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+        )
+
+    def test_an_identifier_without_a_value_counts_as_zero(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+5",
+            "remainingTimeMainWash": {"prCode": {"default": "nothing+30"}},
+        }
+        self.assertEqual(35.0, _minutes(formulas, {"prCode": "1"}))
+
+    def test_remaining_time_4_wins_over_3_and_loses_to_2(self) -> None:
+        formulas = {"remainingTime": "9+1", "remainingTime3": "19+1", "remainingTime4": "29+1"}
+        self.assertEqual(30.0, _minutes(formulas, {"prCode": "1"}))
+        formulas["remainingTime2"] = "39+1"
+        self.assertEqual(40.0, _minutes(formulas, {"prCode": "1"}))
 
 class LexerTest(unittest.TestCase):
     def _value(self, expression: str, values: dict) -> float:

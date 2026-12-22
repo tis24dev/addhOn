@@ -169,7 +169,7 @@
       "suggestedLoadW": 4.5,
       "tempContribution": "1"
      },
-     "expected": 1.0,
+     "expected": 30.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -218,7 +218,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 1.0,
+     "expected": 42.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -266,7 +266,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 1.0,
+     "expected": 32.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -314,7 +314,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 1.0,
+     "expected": 32.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -361,7 +361,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 1.0,
+     "expected": 32.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "0",
@@ -3510,5 +3510,5 @@
    "type": "WM"
   }
  },
- "source": "apk2/analysis/issue131-wm-delay/strumenti/duration/product_check.py; expected = getProgramDuration of the hOn app 2.30.7 executed in Node"
+ "source": "apk2/analysis/issue131-wm-delay/strumenti/duration/product_check.py; expected = getProgramDuration of the hOn app executed in Node: 2.30.7, and 2.33.5 for the five BP 49SBL8-FR starts (the only ones the two versions answer differently)"
 }

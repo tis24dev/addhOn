@@ -38,6 +38,12 @@ the notes were generated automatically carry a link to their diff instead of a s
   "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
   sees those two. A washer or washer-dryer in phase 29 now reads "Rotation
   start", and an HQD model in phase 30 reads "Weighing", instead of unknown.
+- **Programme durations on HQD washers and dryers follow the current hOn app**: Haier
+  corrected how the app works a duration out of the model's formulas, and addhOn had
+  copied the old way. On a Candy BP 49SBL8-FR a cycle estimated at 1 minute in the cycle
+  log now comes out at about half an hour or more. The same figure is used for the delayed
+  start of washers that count it to the end of the cycle and for the minutes sent with
+  a drying start: nothing changes there for the Haier models we have data for.
 - **Air-to-water heat pumps (type AW) have read-only sensors** (#158): the water and
   target temperature of zone 1 and of the domestic hot water, the outdoor temperature,
   the selected mode, what the unit is doing and its error code, plus whether it is on
