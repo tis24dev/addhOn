@@ -35,6 +35,7 @@ _LOGGER = logging.getLogger(__name__)
 
 AC_START_COMMAND = "startProgram"
 AC_STOP_COMMAND = "stopProgram"
+AC_ENERGY_SAVING_PARAM = "energySavingStatus"
 
 # Wind-direction parameters that may be 0 (device off): to be sanitized.
 AC_WIND_DIR_PARAMS = ("windDirectionVertical", "windDirectionHorizontal")
@@ -51,6 +52,38 @@ def settings_param(appliance, name):
     if isinstance(params, dict):
         return params.get(name)
     return None
+
+
+def _fixed_at_zero(param) -> bool:
+    return (
+        getattr(param, "typology", None) == "fixed"
+        and str(getattr(param, "schema_value", None)) == "0"
+    )
+
+
+def energy_saving_withheld(appliance) -> bool:
+    """True when the schema says the hOn app offers no energy saving on this unit.
+
+    The app (2.33.5, "AI ECO") asks `hasAiEcoCapability`: some program of
+    `startProgram` carries `energySavingStatus` and does not fix it at '0' (apk3
+    decomp.txt:2168513-2168570). Here the switch writes `settings`, so both have to
+    say no: fixed at '0' there, and in every program. True only on a positive answer:
+    a missing or unreadable schema is False, so the switch and its registry entry stay.
+    """
+    if not _fixed_at_zero(settings_param(appliance, AC_ENERGY_SAVING_PARAM)):
+        return False
+    start = get_command(appliance, AC_START_COMMAND)
+    categories = getattr(start, "categories", None)
+    if not categories:
+        return False
+    for program in categories.values():
+        parameters = getattr(program, "parameters", None)
+        if not parameters:
+            return False
+        parameter = parameters.get(AC_ENERGY_SAVING_PARAM)
+        if parameter is not None and not _fixed_at_zero(parameter):
+            return False
+    return True
 
 
 class ProgramSettings(Mapping[str, str]):

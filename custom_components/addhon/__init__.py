@@ -28,6 +28,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .client.transport.values import AUTH_BACKEND_SALESFORCE
 from .const import (
+    APPLIANCE_AC,
     ACCOUNT_DEVICE_SUFFIX,
     APPLIANCE_FR,
     APPLIANCE_FRE,
@@ -540,6 +541,10 @@ def _remove_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
       the id must have the clone shape AND its base must be a hob in the current
       snapshot, so a genuinely zoned appliance of another type keeps its entities.
 
+    - The AC "energy saving" SWITCH (unique_id '<id>_energy_saving'), on a unit whose
+      schema says the hOn app offers none. Only on that positive answer
+      (`ac_command.energy_saving_withheld`): a catalog that cannot be read keeps it.
+
     Without this cleanup there would be orphan 'unavailable' entities with the '?' badge.
 
     Deliberately NOT a rule here: the My Zone mode SENSOR ('<id>_my_zone_mode'). 5.21.0
@@ -565,6 +570,7 @@ def _remove_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
         for appliance_id in td_ids
         for suffix in _TD_REMOVED_SUFFIXES
     }
+    energy_saving_orphans = _withheld_energy_saving_ids(coord_data)
     hob_ids = _hob_ids(coord_data)
     superseded_refs = _superseded_ref_program_ids(coord_data)
 
@@ -594,6 +600,13 @@ def _remove_legacy_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
             removed += 1
             _LOGGER.info(
                 "Removed invalid consumption entity for tumble dryer: id=%s",
+                redact_id(reg_entry.unique_id),
+            )
+        elif domain == "switch" and unique_id in energy_saving_orphans:
+            registry.async_remove(reg_entry.entity_id)
+            removed += 1
+            _LOGGER.info(
+                "Removed the energy saving switch the hOn app does not offer: id=%s",
                 redact_id(reg_entry.unique_id),
             )
         elif (
@@ -836,6 +849,26 @@ def _start_inventory_watch(hass: HomeAssistant, entry: ConfigEntry, hon_client) 
         )
 
     entry.async_on_unload(async_track_time_interval(hass, _check, INVENTORY_CHECK_INTERVAL))
+
+
+def _withheld_energy_saving_ids(coord_data) -> set[str]:
+    """unique_ids of the AC energy saving switches no longer built."""
+    from .ac_command import energy_saving_withheld
+
+    withheld: set[str] = set()
+    for appliance_id, device in (coord_data or {}).items():
+        if not isinstance(device, dict) or device.get("type") != APPLIANCE_AC:
+            continue
+        try:
+            if energy_saving_withheld(device.get("appliance")):
+                withheld.add(f"{appliance_id}_energy_saving")
+        except Exception:  # noqa: BLE001 - a degraded schema must not cost a setup
+            _LOGGER.debug(
+                "Setup debug: energy saving check failed for id=%s",
+                redact_id(appliance_id),
+                exc_info=True,
+            )
+    return withheld
 
 
 def _superseded_ref_program_ids(coord_data) -> set[str]:

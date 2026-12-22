@@ -17,7 +17,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from .ac_command import (
+    AC_ENERGY_SAVING_PARAM,
     async_send_settings,
+    energy_saving_withheld,
     program_settings,
     settings_param,
     with_flag_companions,
@@ -638,6 +640,9 @@ def _appliance_switches(
         for desc in _SETTINGS_SWITCHES[app_type]:
             # capability-gate: only if the parameter exists in the settings command
             if settings_param(appliance, desc.param) is None:
+                continue
+            # Not where the app offers none; the cleanup in __init__ removes it there.
+            if desc.param == AC_ENERGY_SAVING_PARAM and energy_saving_withheld(appliance):
                 continue
             found.append(HonSettingsSwitch(coordinator, appliance_id, desc, client))
             created.append(desc.key)

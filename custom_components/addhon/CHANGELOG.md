@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **The "Energy saving" switch is gone from air conditioners where the hOn app does not
+  offer it**: it is now built only where the appliance's own command list leaves the
+  setting open. On the other models it is removed from Home Assistant, as its state
+  never changes; an automation or a dashboard card that uses it has to be updated.
 - **A live-update topic the cloud refuses is retried**: the refusal was read as a
   subscription, so that appliance stayed without live updates, with "Subscribed" in the
   log. It is now logged as a failure and tried again; polling is unchanged.
