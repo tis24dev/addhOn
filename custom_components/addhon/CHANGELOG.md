@@ -12,9 +12,9 @@ the notes were generated automatically carry a link to their diff instead of a s
 **Changes**
 
 - **The "Energy saving" switch is gone from air conditioners where the hOn app does not
-  offer it**: it is now built only where the appliance's own command list leaves the
-  setting open. On the other models it is removed from Home Assistant, as its state
-  never changes; an automation or a dashboard card that uses it has to be updated.
+  offer it**: on those models the value is fixed in the appliance's command list, and
+  the switch is now removed from Home Assistant. An automation or a dashboard card
+  that uses it has to be updated.
 - **A live-update topic the cloud refuses is retried**: the refusal was read as a
   subscription, so that appliance stayed without live updates, with "Subscribed" in the
   log. It is now asked again, up to three times per connection as the hOn app does,
@@ -28,11 +28,10 @@ the notes were generated automatically carry a link to their diff instead of a s
   2.33.5): they follow a weekly programme of their own that is not supported yet, so
   the state sensor no longer reads "Working" there, and the eco window sensor is
   unknown. Their controls are unchanged.
-- **Vertical louvre positions have names** (hOn app 2.33.5): on air conditioners
-  that offer them, the bare options "1" and "3" are now "Ceiling" and "Carpet", 9 is
-  "Surround" and "Position 5" reads "Boost". An automation or a scene that selects "1"
-  or "3", or waits for one of them, has to use the new option (`ceiling`, `carpet`).
-  `position_5` keeps its name in automations.
+- **Vertical louvre options "1" and "3" now have a name** (hOn app 2.33.5): they are
+  "Ceiling" and "Carpet". **An automation or a scene that uses "1" or "3" has to be
+  updated** to the new values, `ceiling` and `carpet`. 9 is now "Surround", and
+  "Position 5" reads "Boost": its value stays `position_5`.
 - **Cycle phases follow app 2.33.5**: a tumble dryer in phase 14 or 15 now reads
   "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
   sees those two. A washer or washer-dryer in phase 29 now reads "Rotation
