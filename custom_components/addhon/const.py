@@ -44,6 +44,7 @@ APPLIANCE_HO  = "HO"      # Hood
 APPLIANCE_KT  = "KT"      # Coffee machine / kettle
 APPLIANCE_WH  = "WH"      # Water heater
 APPLIANCE_HW  = "HW"      # Heat-pump water heater (the app's HPWH, issue #113)
+APPLIANCE_AW  = "AW"      # Air-to-water heat pump (the app's ATW, issue #158)
 APPLIANCE_RVC = "RVC"     # Robot vacuum cleaner
 
 # The types whose `startProgram` carries a CATALOGUE of programmes: a program select,

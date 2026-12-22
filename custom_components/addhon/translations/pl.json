@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Dostępna ciepła woda"
       },
+      "zone1_water_temp": {
+        "name": "Temperatura wody strefy 1"
+      },
+      "zone1_water_target": {
+        "name": "Temperatura docelowa wody strefy 1"
+      },
+      "dhw_temp": {
+        "name": "Temperatura ciepłej wody użytkowej"
+      },
+      "dhw_target_temp": {
+        "name": "Temperatura docelowa ciepłej wody użytkowej"
+      },
+      "air_to_water_mode": {
+        "name": "Wybrany tryb",
+        "state": {
+          "auto": "Auto",
+          "cool": "Chłodzenie",
+          "heat": "Grzanie",
+          "dhw": "Ciepła woda",
+          "pool": "Basen",
+          "heat_pool": "Grzanie + basen",
+          "auto_dhw": "Auto + ciepła woda",
+          "cool_dhw": "Chłodzenie + ciepła woda",
+          "heat_dhw": "Grzanie + ciepła woda"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Bieżąca praca",
+        "state": {
+          "stopped": "Zatrzymane",
+          "cool": "Chłodzenie",
+          "heat": "Grzanie"
+        }
+      },
       "heat_pump_mode": {
         "name": "Tryb",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Blokada rodzicielska"
+      },
+      "powered_on": {
+        "name": "Włączone"
+      },
+      "fast_dhw": {
+        "name": "Szybka ciepła woda"
+      },
+      "turbo_active": {
+        "name": "Turbo aktywne"
+      },
+      "quiet_active": {
+        "name": "Tryb cichy aktywny"
+      },
+      "electric_heater_1": {
+        "name": "Grzałka elektryczna 1"
+      },
+      "electric_heater_2": {
+        "name": "Grzałka elektryczna 2"
       },
       "compressor_heating": {
         "name": "Grzanie sprężarką"

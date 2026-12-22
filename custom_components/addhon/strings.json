@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Available hot water"
       },
+      "zone1_water_temp": {
+        "name": "Zone 1 water temperature"
+      },
+      "zone1_water_target": {
+        "name": "Zone 1 target water temperature"
+      },
+      "dhw_temp": {
+        "name": "Domestic hot water temperature"
+      },
+      "dhw_target_temp": {
+        "name": "Domestic hot water target temperature"
+      },
+      "air_to_water_mode": {
+        "name": "Selected mode",
+        "state": {
+          "auto": "Auto",
+          "cool": "Cooling",
+          "heat": "Heating",
+          "dhw": "Hot water",
+          "pool": "Pool",
+          "heat_pool": "Heating + pool",
+          "auto_dhw": "Auto + hot water",
+          "cool_dhw": "Cooling + hot water",
+          "heat_dhw": "Heating + hot water"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Current operation",
+        "state": {
+          "stopped": "Stopped",
+          "cool": "Cooling",
+          "heat": "Heating"
+        }
+      },
       "heat_pump_mode": {
         "name": "Mode",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Child lock"
+      },
+      "powered_on": {
+        "name": "Powered on"
+      },
+      "fast_dhw": {
+        "name": "Fast hot water"
+      },
+      "turbo_active": {
+        "name": "Turbo active"
+      },
+      "quiet_active": {
+        "name": "Quiet active"
+      },
+      "electric_heater_1": {
+        "name": "Electric heater 1"
+      },
+      "electric_heater_2": {
+        "name": "Electric heater 2"
       },
       "compressor_heating": {
         "name": "Compressor heating"

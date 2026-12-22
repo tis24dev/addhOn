@@ -755,8 +755,13 @@ class RefModeBinarySensorTest(unittest.IsolatedAsyncioTestCase):
         from custom_components.addhon import binary_sensor
 
         # Disabled on EVERY appliance of its type by design, not per device: the
-        # heat-pump water heater's defrost flag is a reading the app does not know.
-        disabled_by_design = {("HW", "defrost")}
+        # heat-pump water heater's defrost flag is a reading the app does not know, and
+        # so are the two electric heater flags of the air-to-water heat pump (#158).
+        disabled_by_design = {
+            ("HW", "defrost"),
+            ("AW", "electric_heater_1"),
+            ("AW", "electric_heater_2"),
+        }
         for app_type, descs in binary_sensor.BINARY_SENSORS.items():
             for desc in descs:
                 if (app_type, desc.key) in disabled_by_design:

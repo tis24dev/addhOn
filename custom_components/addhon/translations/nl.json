@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Beschikbaar warm water"
       },
+      "zone1_water_temp": {
+        "name": "Watertemperatuur zone 1"
+      },
+      "zone1_water_target": {
+        "name": "Doeltemperatuur water zone 1"
+      },
+      "dhw_temp": {
+        "name": "Temperatuur warm tapwater"
+      },
+      "dhw_target_temp": {
+        "name": "Doeltemperatuur warm tapwater"
+      },
+      "air_to_water_mode": {
+        "name": "Gekozen modus",
+        "state": {
+          "auto": "Auto",
+          "cool": "Koelen",
+          "heat": "Verwarmen",
+          "dhw": "Warm water",
+          "pool": "Zwembad",
+          "heat_pool": "Verwarmen + zwembad",
+          "auto_dhw": "Auto + warm water",
+          "cool_dhw": "Koelen + warm water",
+          "heat_dhw": "Verwarmen + warm water"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Huidige werking",
+        "state": {
+          "stopped": "Gestopt",
+          "cool": "Koelen",
+          "heat": "Verwarmen"
+        }
+      },
       "heat_pump_mode": {
         "name": "Modus",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Kinderslot"
+      },
+      "powered_on": {
+        "name": "Ingeschakeld"
+      },
+      "fast_dhw": {
+        "name": "Snel warm water"
+      },
+      "turbo_active": {
+        "name": "Turbo actief"
+      },
+      "quiet_active": {
+        "name": "Stil actief"
+      },
+      "electric_heater_1": {
+        "name": "Elektrisch element 1"
+      },
+      "electric_heater_2": {
+        "name": "Elektrisch element 2"
       },
       "compressor_heating": {
         "name": "Verwarmen met compressor"

@@ -29,6 +29,7 @@ from .base_entity import HonAccountCoordinatorEntity, HonBaseEntity, coordinator
 from .const import (
     APPLIANCE_AC,
     APPLIANCE_AP,
+    APPLIANCE_AW,
     APPLIANCE_DW,
     APPLIANCE_FR,
     APPLIANCE_FRE,
@@ -56,6 +57,7 @@ from .const import (
     WM_ATTR_STATUS,
 )
 from .air_purifier import co_alarm, has_problem, is_engaged
+from .air_to_water import flag
 from .debug_utils import redact_id
 from .hpwh import appliance_series, vacation_active
 from .hpwh import code as _hpwh_code
@@ -633,6 +635,46 @@ _HEAT_PUMP_WATER_HEATER_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
     ),
 )
 
+
+def _aw_flag(
+    key: str, attr: str, icon: str, *, running: bool = False, enabled: bool = True
+) -> HonBinarySensorEntityDescription:
+    return HonBinarySensorEntityDescription(
+        key=key,
+        attr_key=attr,
+        icon=icon,
+        device_class=BinarySensorDeviceClass.RUNNING if running else None,
+        value_fn=flag,
+        entity_registry_enabled_default=enabled,
+    )
+
+
+# Air-to-water heat pump (AW, #158): the state the unit reports, never the setting
+# that asks for it (`fastDhwStatus`, not `fastDhw`). The app compares each with '1'
+# (apk2 decomp.txt:2317960-2318113, 2184340, 2184437, 3976344).
+_AIR_TO_WATER_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
+    _aw_flag("powered_on", "onOffStatus", "mdi:power"),
+    _aw_flag("fast_dhw", "fastDhwStatus", "mdi:water-boiler"),
+    _aw_flag(
+        "sterilization_running", "sterilizationModeStatus", "mdi:bacteria-outline",
+        running=True,
+    ),
+    _aw_flag("eco_active", "ecoModeStatus", "mdi:leaf"),
+    _aw_flag("turbo_active", "turboModeStatus", "mdi:rocket-launch"),
+    _aw_flag("quiet_active", "quietModeStatus", "mdi:volume-off"),
+    _aw_flag("vacation_active", "holidayActState", "mdi:beach"),
+    # Disabled by default: the meaning is inferred from the name only, not proven. The
+    # app never reads either key, and they were 0 on both units seen.
+    _aw_flag(
+        "electric_heater_1", "iduElectricHeaterActState1", "mdi:heating-coil",
+        running=True, enabled=False,
+    ),
+    _aw_flag(
+        "electric_heater_2", "iduElectricHeaterActState2", "mdi:heating-coil",
+        running=True, enabled=False,
+    ),
+)
+
 # Air purifier (AP). Both signals are reported and meaningful with the purifier
 # stopped, so neither is gated on power (unlike the AP environmental sensors).
 _AIR_PURIFIER_BINARY: tuple[HonBinarySensorEntityDescription, ...] = (
@@ -713,6 +755,7 @@ BINARY_SENSORS: dict[str, tuple[HonBinarySensorEntityDescription, ...]] = {
     APPLIANCE_HO: _HOOD_BINARY,
     APPLIANCE_WH: _WATER_HEATER_BINARY,
     APPLIANCE_HW: _HEAT_PUMP_WATER_HEATER_BINARY,
+    APPLIANCE_AW: _AIR_TO_WATER_BINARY,
     APPLIANCE_LC: _LC_BINARY,
 }
 

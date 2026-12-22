@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Agua caliente disponible"
       },
+      "zone1_water_temp": {
+        "name": "Temperatura del agua de la zona 1"
+      },
+      "zone1_water_target": {
+        "name": "Temperatura objetivo del agua de la zona 1"
+      },
+      "dhw_temp": {
+        "name": "Temperatura del agua caliente sanitaria"
+      },
+      "dhw_target_temp": {
+        "name": "Temperatura objetivo del agua caliente sanitaria"
+      },
+      "air_to_water_mode": {
+        "name": "Modo seleccionado",
+        "state": {
+          "auto": "Auto",
+          "cool": "Refrigeración",
+          "heat": "Calefacción",
+          "dhw": "Agua caliente",
+          "pool": "Piscina",
+          "heat_pool": "Calefacción + piscina",
+          "auto_dhw": "Auto + agua caliente",
+          "cool_dhw": "Refrigeración + agua caliente",
+          "heat_dhw": "Calefacción + agua caliente"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Funcionamiento actual",
+        "state": {
+          "stopped": "Parado",
+          "cool": "Refrigeración",
+          "heat": "Calefacción"
+        }
+      },
       "heat_pump_mode": {
         "name": "Modo",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Bloqueo infantil"
+      },
+      "powered_on": {
+        "name": "Encendido"
+      },
+      "fast_dhw": {
+        "name": "Agua caliente rápida"
+      },
+      "turbo_active": {
+        "name": "Turbo activo"
+      },
+      "quiet_active": {
+        "name": "Silencioso activo"
+      },
+      "electric_heater_1": {
+        "name": "Resistencia eléctrica 1"
+      },
+      "electric_heater_2": {
+        "name": "Resistencia eléctrica 2"
       },
       "compressor_heating": {
         "name": "Calentamiento por compresor"

@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Verfügbares Warmwasser"
       },
+      "zone1_water_temp": {
+        "name": "Wassertemperatur Zone 1"
+      },
+      "zone1_water_target": {
+        "name": "Zieltemperatur Wasser Zone 1"
+      },
+      "dhw_temp": {
+        "name": "Warmwassertemperatur"
+      },
+      "dhw_target_temp": {
+        "name": "Zieltemperatur Warmwasser"
+      },
+      "air_to_water_mode": {
+        "name": "Gewählter Modus",
+        "state": {
+          "auto": "Auto",
+          "cool": "Kühlen",
+          "heat": "Heizen",
+          "dhw": "Warmwasser",
+          "pool": "Pool",
+          "heat_pool": "Heizen + Pool",
+          "auto_dhw": "Auto + Warmwasser",
+          "cool_dhw": "Kühlen + Warmwasser",
+          "heat_dhw": "Heizen + Warmwasser"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Aktueller Betrieb",
+        "state": {
+          "stopped": "Gestoppt",
+          "cool": "Kühlen",
+          "heat": "Heizen"
+        }
+      },
       "heat_pump_mode": {
         "name": "Modus",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Kindersicherung"
+      },
+      "powered_on": {
+        "name": "Eingeschaltet"
+      },
+      "fast_dhw": {
+        "name": "Schnelles Warmwasser"
+      },
+      "turbo_active": {
+        "name": "Turbo aktiv"
+      },
+      "quiet_active": {
+        "name": "Leise aktiv"
+      },
+      "electric_heater_1": {
+        "name": "Heizstab 1"
+      },
+      "electric_heater_2": {
+        "name": "Heizstab 2"
       },
       "compressor_heating": {
         "name": "Heizen mit Kompressor"

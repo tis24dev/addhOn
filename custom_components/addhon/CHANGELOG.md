@@ -11,6 +11,14 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Air-to-water heat pumps (type AW) have read-only sensors** (#158): the water and
+  target temperature of zone 1 and of the domestic hot water, the outdoor temperature,
+  the selected mode, what the unit is doing and its error code, plus whether it is on
+  and whether fast hot water, sterilization, eco, turbo, quiet and vacation mode are
+  active. The temperature of zone 1 is the one of its water, not of the room. A water
+  temperature of -30 °C or below shows as unknown for now, because what that value means
+  is not known yet. Two more sensors, "Electric heater 1" and "2", come disabled: their
+  meaning is guessed from the name. There are no controls, no zone 2 and no energy yet.
 - **Power on, power off and mode changes keep the air conditioner's settings**: on an
   air conditioner driven by programmes, these commands went out with the factory
   defaults, so the vertical louvre went back to position 5, the target temperature

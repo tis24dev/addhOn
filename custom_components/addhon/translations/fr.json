@@ -520,6 +520,40 @@
       "hot_water_available": {
         "name": "Eau chaude disponible"
       },
+      "zone1_water_temp": {
+        "name": "Température de l'eau zone 1"
+      },
+      "zone1_water_target": {
+        "name": "Température cible de l'eau zone 1"
+      },
+      "dhw_temp": {
+        "name": "Température de l'eau chaude sanitaire"
+      },
+      "dhw_target_temp": {
+        "name": "Température cible de l'eau chaude sanitaire"
+      },
+      "air_to_water_mode": {
+        "name": "Mode sélectionné",
+        "state": {
+          "auto": "Auto",
+          "cool": "Refroidissement",
+          "heat": "Chauffage",
+          "dhw": "Eau chaude",
+          "pool": "Piscine",
+          "heat_pool": "Chauffage + piscine",
+          "auto_dhw": "Auto + eau chaude",
+          "cool_dhw": "Refroidissement + eau chaude",
+          "heat_dhw": "Chauffage + eau chaude"
+        }
+      },
+      "air_to_water_operation": {
+        "name": "Fonctionnement actuel",
+        "state": {
+          "stopped": "Arrêté",
+          "cool": "Refroidissement",
+          "heat": "Chauffage"
+        }
+      },
       "heat_pump_mode": {
         "name": "Mode",
         "state": {
@@ -721,6 +755,24 @@
       },
       "child_lock": {
         "name": "Verrouillage enfant"
+      },
+      "powered_on": {
+        "name": "Allumé"
+      },
+      "fast_dhw": {
+        "name": "Eau chaude rapide"
+      },
+      "turbo_active": {
+        "name": "Turbo actif"
+      },
+      "quiet_active": {
+        "name": "Silencieux actif"
+      },
+      "electric_heater_1": {
+        "name": "Résistance électrique 1"
+      },
+      "electric_heater_2": {
+        "name": "Résistance électrique 2"
       },
       "compressor_heating": {
         "name": "Chauffage par compresseur"
