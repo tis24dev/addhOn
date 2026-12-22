@@ -1306,6 +1306,65 @@ def _build_sample_wd(program: str):
     return appliance
 
 
+class DryLevelBesideADryingTimeTest(unittest.TestCase):
+    """The app 2.33.5 never sends a dry level "0" beside a drying time on a washer or a
+    washer-dryer: `delete parameters.dryLevel` after `checkDryAndAutodoseOptions`
+    (apk3 decomp.txt:2667124-2667161)."""
+
+    def _start(self, level, time, *, kind="WD", program_type="W+D"):
+        schema = {
+            "parameters": {
+                "dryLevel": {"typology": "enum", "category": "command", "mandatory": 1,
+                             "enumValues": [0, 1, 3], "defaultValue": level},
+                "dryTime": {"typology": "range", "category": "command", "mandatory": 1,
+                            "minimumValue": 0, "maximumValue": 180, "incrementValue": 30,
+                            "defaultValue": time},
+            },
+            "ancillaryParameters": {
+                "programType": {"typology": "fixed", "fixedValue": program_type},
+            },
+        }
+        sent = []
+
+        class Api:
+            async def send_command(self, appliance, name, params, ancillary, category,
+                                   **kwargs):
+                sent.append(dict(params))
+                return True
+
+        appliance = types.SimpleNamespace(
+            appliance_type=kind, model_attributes={}, zone=0, options={}, commands={},
+            api=Api(), sync_payload_to_params=lambda params: None,
+            sync_params_to_command=lambda name: None,
+        )
+        command = HonCommand("startProgram", schema, appliance,
+                             category_name="PROGRAMS.WM_WD.TEST")
+        appliance.commands["startProgram"] = command
+        asyncio.run(command.send())
+        return sent[-1]
+
+    def test_the_level_zero_stays_home(self) -> None:
+        for kind in ("WM", "WD"):
+            for program_type in ("W+D", "D"):
+                with self.subTest(kind=kind, programType=program_type):
+                    params = self._start("0", "30", kind=kind, program_type=program_type)
+                    self.assertNotIn("dryLevel", params)
+                    self.assertEqual(30.0, float(params["dryTime"]))
+
+    def test_without_a_drying_time_the_level_zero_goes(self) -> None:
+        params = self._start("0", "0")
+        self.assertEqual("0", str(params["dryLevel"]))
+
+    def test_a_dryer_keeps_its_level_zero(self) -> None:
+        params = self._start("0", "30", kind="TD")
+        self.assertEqual("0", str(params["dryLevel"]))
+
+    def test_a_level_above_zero_is_still_the_level_mode(self) -> None:
+        params = self._start("3", "30")
+        self.assertEqual("3", str(params["dryLevel"]))
+        self.assertEqual("0", str(params["dryTime"]))
+
+
 class WasherDryerWashOnlyTest(unittest.IsolatedAsyncioTestCase):
     """Issue #150: a washer-dryer's dry level offers "0", wash-only, as the app's W tab.
 

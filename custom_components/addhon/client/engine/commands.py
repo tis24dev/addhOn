@@ -709,6 +709,21 @@ class HonCommand:
             params["dryTime"] = "0"
             params["dryProgFlag"] = "1"
 
+    def _drop_level_zero_beside_time(self, params: dict[str, str | float]) -> None:
+        """A washer start with a drying time does not send a dry level "0".
+
+        The app 2.33.5 deletes `dryLevel` from a WM or WD start when
+        `Number(dryTime) > 0` and `dryLevel === '0'`, after the builder and
+        `checkDryAndAutodoseOptions` (apk3 decomp.txt:2667124-2667161), whatever the
+        `programType`. Runs after `_apply_dry_mode`, as there.
+        """
+        if (
+            self._is_washer_start()
+            and _js_number(params.get("dryTime")) > 0
+            and params.get("dryLevel") in ("0", 0)
+        ):
+            del params["dryLevel"]
+
     def _apply_hqd_dry_flag(self, params: dict[str, str | float]) -> None:
         """`dryProgFlag` follows the drying on an HQD washer-dryer, as the Haier screen.
 
@@ -755,7 +770,8 @@ class HonCommand:
         Here: keys we compute reset (`_reset_computed_start_keys`), keys without a
         value dropped (`_drop_unset_start_keys`), the washer label and delay as before,
         a dryer's energyLabel '0' and duration (`_add_dryer_duration`), the dry-mode
-        rule last (`_apply_dry_mode`). Every other body is unchanged.
+        rule (`_apply_dry_mode`), then a washer's dry level "0" beside a drying time
+        is left out (`_drop_level_zero_beside_time`). Every other body is unchanged.
 
         `program_label` is the translated programme name for a washer, washer-dryer
         or tumble-dryer start's `attributes.prStr` (see `_program_label_to_send`);
@@ -845,6 +861,7 @@ class HonCommand:
                 ancillary["energyLabel"] = "0"
             self._add_dryer_duration(params, ancillary)
             self._apply_dry_mode(params, chosen_options)
+            self._drop_level_zero_beside_time(params)
             self._apply_hqd_dry_flag(params)
         # Only a washer, washer-dryer or dryer start names its programme; every other
         # body keeps its shape.
