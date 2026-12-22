@@ -67,6 +67,10 @@ _SUBSCRIBE_TIMEOUT = 10  # seconds
 # them into an error: it resolves the subscribe future with the SUBACK whenever one
 # arrives (awscrt 0.38.3, `s_on_subscribe_complete_fn` and `Client.subscribe`).
 _SUBACK_REFUSED = 128
+# How many times one connection asks for a refused topic before leaving it until the
+# next one, as app 2.33.5 does (`subscribeInBatches`: attempts 1 to 3, apk3
+# decomp.txt:785684-785693 and 786633-786896; a new `connect` starts over, 785850).
+_SUBACK_ATTEMPTS = 3
 # Consecutive down ticks before the watchdog forces a full client rebuild. awscrt's
 # mqtt5 client auto-reconnects on its own (with backoff); rebuilding every tick would
 # tear that down and re-hit the AWS authorizer-token endpoint each cycle. Waiting for
@@ -149,6 +153,10 @@ _RETRYABLE_STARTUP_CODES = frozenset(
         DECODE_ERROR,
     }
 )
+
+
+class SubscribeRefused(RuntimeError):
+    """The broker answered the SUBSCRIBE and refused the topic."""
 
 
 class MqttStartupUnavailable(HonCodedError):
@@ -241,6 +249,10 @@ class NativeMqttClient:
         # transport alive -> keep retrying the missing, do NOT rebuild) from "dead
         # connection" (no topic subscribes at all -> escalate to a full rebuild).
         self._subscribed_topics_set: set[str] = set()
+        # {topic: SUBACK refusals} of the current connection. A topic at
+        # `_SUBACK_ATTEMPTS` is no longer missing. Rebound, like the set above,
+        # wherever the connection and its subscriptions are lost.
+        self._refusals: dict[str, int] = {}
         # Bumped on every _start(): the state-mutating lifecycle callbacks are bound
         # to the generation of the client that registered them, so a late event from a
         # client we already stopped cannot flip self._connection on the new one (awscrt
@@ -351,6 +363,7 @@ class NativeMqttClient:
         client, self._client = self._client, None
         self._connection = False
         self._subscribed_topics_set = set()
+        self._refusals = {}
         if client is None:
             return
         # Invalidate callbacks BEFORE stop(): awscrt shutdown is asynchronous and can
@@ -519,6 +532,7 @@ class NativeMqttClient:
         # half-emptied set. The generation guard above already prevents a late event
         # from an old client clearing it.
         self._subscribed_topics_set = set()
+        self._refusals = {}
         _LOGGER.info("Lifecycle Connection Failure: %s", data)
         if _refuses_credentials(data):
             # The watchdog rebuilds on its next tick, without the grace left to the
@@ -535,6 +549,7 @@ class NativeMqttClient:
         # See _on_link_failed: a disconnect drops subscriptions, so
         # the watchdog must re-establish them after the auto-reconnect. Rebind (atomic).
         self._subscribed_topics_set = set()
+        self._refusals = {}
         _LOGGER.info("Lifecycle Disconnection: %s", data)
 
     def _on_message(self, data: "mqtt5.PublishReceivedData") -> None:
@@ -888,10 +903,19 @@ class NativeMqttClient:
         for code in getattr(suback, "reason_codes", None) or ():
             if code is not None and int(code) >= _SUBACK_REFUSED:
                 # No identity in the message: the topic embeds the MAC.
-                raise RuntimeError(f"SUBACK refused the topic, reason code {int(code)}")
+                raise SubscribeRefused(f"SUBACK refused the topic, reason code {int(code)}")
         _LOGGER.info("Subscribed to topic %s", redact_topic(topic))
 
-    async def _subscribe_missing(self) -> None:
+    def _missing_topics(self) -> set[str]:
+        """The topics still to subscribe: not acked, not given up on."""
+        given_up = {
+            topic
+            for topic, count in self._refusals.items()
+            if count >= _SUBACK_ATTEMPTS
+        }
+        return self._all_topics() - self._subscribed_topics_set - given_up
+
+    async def _subscribe_missing(self) -> bool:
         # Per-topic isolation (H1): subscribe ONLY the topics not already in the set,
         # and a single topic's failure does NOT abort the others. The earlier
         # sequential "raise on the first timeout" loop starved every appliance AFTER a
@@ -899,9 +923,14 @@ class NativeMqttClient:
         # list permanently killed realtime push for the rest. Here a failed topic is
         # logged and skipped; it is simply retried on the next watchdog tick, while the
         # healthy topics stay subscribed.
-        for topic in self._all_topics():
-            if topic in self._subscribed_topics_set:
-                continue
+        #
+        # True when the broker refused something and nothing failed otherwise: it
+        # answered, so an empty set is not the dead connection the watchdog rebuilds.
+        refused = failed = False
+        for topic in self._missing_topics():
+            # Read before the await: a connection lost meanwhile rebinds it, and the
+            # refusal then counts against the old one.
+            refusals = self._refusals
             # Snapshot the set identity BEFORE the await. If a disconnect + awscrt
             # auto-reconnect (SAME generation, so no _start()) fires while this SUBACK
             # is in flight, the lifecycle handlers rebind _subscribed_topics_set to a
@@ -915,6 +944,21 @@ class NativeMqttClient:
                 # stop() cancels+awaits the watchdog: a cancellation must propagate,
                 # never be swallowed as a per-topic failure (it is not one).
                 raise
+            except SubscribeRefused as err:
+                refused = True
+                count = refusals[topic] = refusals.get(topic, 0) + 1
+                if count < _SUBACK_ATTEMPTS:
+                    _LOGGER.debug(
+                        "MQTT: %s (attempt %d of %d), topic %s",
+                        err, count, _SUBACK_ATTEMPTS, redact_topic(topic),
+                    )
+                else:
+                    _LOGGER.warning(
+                        "MQTT: %s (attempt %d of %d), no live updates for topic %s "
+                        "until the next connection",
+                        err, count, _SUBACK_ATTEMPTS, redact_topic(topic),
+                    )
+                continue
             except Exception as err:
                 # Isolate EVERY non-cancellation failure, not just the HonCodedError
                 # timeout: client.subscribe()/the awscrt future can also raise transport
@@ -922,6 +966,7 @@ class NativeMqttClient:
                 # re-open the exact H1 starvation (every later topic skipped this pass).
                 # A failed topic stays missing and is retried next tick; if NOTHING
                 # subscribes the watchdog's blackout escalation still fires.
+                failed = True
                 _LOGGER.warning(
                     "MQTT: subscribe failed for one topic, continuing: %s", err
                 )
@@ -932,6 +977,7 @@ class NativeMqttClient:
             # watchdog tick re-subscribes the topic on the fresh (empty) set.
             if self._subscribed_topics_set is ref:
                 ref.add(topic)
+        return refused and not failed
 
     # Thin compatibility wrappers over the per-topic primitives above. _subscribe_missing
     # is the path used by create()/the watchdog; these keep the per-appliance call shape
@@ -980,9 +1026,7 @@ class NativeMqttClient:
                 # treated a connected-but-unsubscribed client as healthy and stopped
                 # rebuilding (the original bug), so realtime pushes died silently until
                 # the next full disconnect.
-                if self._connection and not (
-                    self._all_topics() - self._subscribed_topics_set
-                ):
+                if self._connection and not self._missing_topics():
                     failed_ticks = 0
                     backoff = 0
                     resubscribe_failures = 0
@@ -1000,7 +1044,7 @@ class NativeMqttClient:
                 if self._connection and resubscribe_failures < _MAX_RESUBSCRIBE_FAILURES:
                     _LOGGER.info("Re-subscribe mqtt topics")
                     gen = self._generation
-                    await self._subscribe_missing()
+                    only_refused = await self._subscribe_missing()
                     # Re-check connection AND generation AFTER the await, not an
                     # unconditional commit (Issue 3): a disconnection callback can land on
                     # the awscrt thread during the subscribe and clear the set (and
@@ -1014,8 +1058,9 @@ class NativeMqttClient:
                         # the counters untouched and let the next tick's not-connected
                         # path count the outage normally.
                         continue
-                    if self._subscribed_topics_set:
-                        # At least one topic subscribed -> the connection is ALIVE. Any
+                    if self._subscribed_topics_set or only_refused:
+                        # At least one topic subscribed, or the broker answered every
+                        # one with a refusal -> the connection is ALIVE. Any
                         # topics still missing are appliance-specific (one bad SUBACK),
                         # NOT a dead connection: do NOT escalate to a rebuild (it would
                         # drop the healthy subscriptions). Reset the outage counters as a

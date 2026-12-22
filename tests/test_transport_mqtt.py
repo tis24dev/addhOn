@@ -2167,9 +2167,12 @@ class WatchdogResilienceTest(unittest.TestCase):
 
 class SubscribeRefusedTest(unittest.TestCase):
     """awscrt resolves the subscribe future even when the SUBACK refuses the topic:
-    the reason code (128 and above) is the only evidence."""
+    the reason code (128 and above) is the only evidence. A refused topic is asked
+    three times per connection, as app 2.33.5 does, then left until the next one."""
 
-    def _client(self, codes: dict):
+    def _client(self, script: dict):
+        """`script`: {topic: [reason codes in order, the last one repeating]}; a
+        code "stall" is a SUBACK that never comes."""
         import awscrt
         awscrt.mqtt5.SubscribePacket = lambda subs: ("pkt", subs)
         awscrt.mqtt5.Subscription = lambda topic: topic
@@ -2179,28 +2182,104 @@ class SubscribeRefusedTest(unittest.TestCase):
             def subscribe(self, packet):
                 topic = packet[1][0]
                 asked.append(topic)
+                codes = script[topic]
+                code = codes.pop(0) if len(codes) > 1 else codes[0]
                 fut: concurrent.futures.Future = concurrent.futures.Future()
-                fut.set_result(types.SimpleNamespace(reason_codes=[codes[topic]]))
+                if code != "stall":
+                    fut.set_result(types.SimpleNamespace(reason_codes=[code]))
                 return fut
 
-        m = NativeMqttClient(FakeHon([FakeAppliance(t) for t in codes]), "MID")
+        m = NativeMqttClient(FakeHon([FakeAppliance(t) for t in script]), "MID")
         m._client = C()
         return m, asked
 
-    def test_a_refused_topic_stays_missing_and_is_retried(self) -> None:
-        codes = {"ok": 0, "refused": 135, "failed": 128, "qos1": 1}
-        m, asked = self._client(codes)
+    def _passes(self, m, count: int) -> list:
         with self.assertLogs(mqtt_module._LOGGER, "DEBUG") as logs:
-            _run(m._subscribe_missing())
+            mqtt_module._LOGGER.debug("start")
+            for _ in range(count):
+                _run(m._subscribe_missing())
+        return logs.records
+
+    @staticmethod
+    def _warnings(records) -> list:
+        return [r.getMessage() for r in records if r.levelname == "WARNING"]
+
+    def _watch(self, m, ticks: int):
+        """The real watchdog for `ticks` passes over a connection reported up."""
+        starts: list = []
+        intervals: list = []
+
+        async def fake_sleep(interval):
+            intervals.append(interval)
+            if len(intervals) > ticks:
+                raise asyncio.CancelledError
+            m._connection = True
+
+        async def start():
+            starts.append(True)
+
+        m._start = start  # type: ignore[assignment]
+        with patch.object(mqtt_module.asyncio, "sleep", fake_sleep):
+            with self.assertRaises(asyncio.CancelledError):
+                _run(m._watchdog())
+        return starts, intervals
+
+    def test_one_topic_refused_for_good_is_asked_three_times(self) -> None:
+        m, asked = self._client({"ok": [0], "refused": [135], "qos1": [1]})
+        records = self._passes(m, 6)
         self.assertEqual(m._subscribed_topics_set, {"ok", "qos1"})
-        self.assertEqual(sum("Subscribed to topic" in line for line in logs.output), 2)
-        self.assertEqual(sum("135" in line for line in logs.output), 1)
-        del asked[:]
-        _run(m._subscribe_missing())
-        self.assertEqual(sorted(asked), ["failed", "refused"])
+        self.assertEqual(asked.count("refused"), 3)
+        self.assertEqual(len(self._warnings(records)), 1)
+        self.assertIn("135", self._warnings(records)[0])
+        attempts = [r for r in records if r.levelname == "DEBUG" and "135" in r.getMessage()]
+        self.assertEqual(len(attempts), 2)
+
+    def test_all_topics_refused_never_rebuild_the_client(self) -> None:
+        m, asked = self._client({"a": [128], "b": [135]})
+        with self.assertLogs(mqtt_module._LOGGER, "DEBUG") as logs:
+            starts, intervals = self._watch(m, 12)
+        self.assertEqual(starts, [])
+        self.assertEqual((asked.count("a"), asked.count("b")), (3, 3))
+        self.assertEqual(len(self._warnings(logs.records)), 2)
+        self.assertEqual(set(intervals), {mqtt_module._WATCHDOG_INTERVAL})
+
+    def test_a_refusal_that_passes_at_the_second_attempt_warns_nothing(self) -> None:
+        m, asked = self._client({"t": [135, 0]})
+        records = self._passes(m, 4)
+        self.assertEqual(m._subscribed_topics_set, {"t"})
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(self._warnings(records), [])
+
+    def test_a_new_connection_starts_from_zero(self) -> None:
+        for lifecycle in ("_on_link_dropped", "_on_link_failed", "_stop_client"):
+            with self.subTest(lifecycle):
+                m, asked = self._client({"t": [135]})
+                self._passes(m, 5)
+                self.assertEqual(len(asked), 3)
+                client = m._client
+                if lifecycle == "_stop_client":
+                    m._stop_client()
+                    m._client = client
+                else:
+                    getattr(m, lifecycle)(None, m._generation)
+                records = self._passes(m, 5)
+                self.assertEqual(len(asked), 6)
+                self.assertEqual(len(self._warnings(records)), 1)
+
+    def test_a_stall_still_warns_each_time_and_rebuilds(self) -> None:
+        for script in ({"t": ["stall"]}, {"t": ["stall"], "refused": [135]}):
+            with self.subTest(topics=sorted(script)):
+                m, asked = self._client(script)
+                with patch.object(mqtt_module, "_SUBSCRIBE_TIMEOUT", 0.001):
+                    with self.assertLogs(mqtt_module._LOGGER, "DEBUG") as logs:
+                        starts, _ = self._watch(m, 4)
+                self.assertEqual(starts, [True])
+                stalls = [w for w in self._warnings(logs.records) if "subscribe failed" in w]
+                self.assertEqual(len(stalls), asked.count("t"))
+                self.assertGreaterEqual(len(stalls), 4)
 
     def test_a_reason_code_awscrt_does_not_know_is_not_a_refusal(self) -> None:
-        m, _ = self._client({"t": None})
+        m, _ = self._client({"t": [None]})
         _run(m._subscribe_missing())
         self.assertEqual(m._subscribed_topics_set, {"t"})
 
