@@ -32,14 +32,19 @@ HIDDEN = "***"
 # air-to-water heat pump (apk2 decomp.txt:2315990-2316160, 2671768-2671795).
 AW_SETUP_ATTRIBUTES = ("configSetup", "zone1Type", "zone2Type", "dhwType")
 
-# The appliance-level attributes shown in clear: the four above, and the platform keys
-# seen so far that are a version or a type (a real heat-pump water heater, and the
-# appliances in the app's own sample, decomp.txt:3235659). Left out on purpose from the
-# same two sources: `userId`, the two endpoints, `lang`, and `dictionaryId`,
-# `eppParserSet` and `test`, which are none of the two.
+# The appliance-level attributes shown in clear: the four above, the others the app reads
+# there for an AW (the tanks @4612379-4612451, and @2318378-2318398; the shadow can carry
+# them too), and the platform keys seen so far that are a version or a type (a real
+# heat-pump water heater, and the appliances in the app's own sample, @3235659). Left out
+# on purpose from the same two sources: `userId`, the two endpoints, `lang`, and
+# `dictionaryId`, `eppParserSet` and `test`, which are none of the two.
 CLEAR_ATTRIBUTES = frozenset(
     {
         *AW_SETUP_ATTRIBUTES,
+        "auxiliaryHeatSource",
+        "bufferTankStatus",
+        "dhwTankHeaterStatus",
+        "tempDeltaDhw",
         "acuVersion",
         "chipset",
         "fwLabel",

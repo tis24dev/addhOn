@@ -116,14 +116,18 @@ _COMMAND_KEYS = (
 )
 _KEYED = frozenset({"scheduling", "data", "zones", "rooms"})
 SCHEDULE_KEYS = _Keys(
-    # @4518280-4518359, @4622836-4622917, @4518622, @4518890. `timezone` is a position.
+    # The weekly schedule of the zones as the app saves it (`getPayload`,
+    # @4519413-4519590) and the one of the whole unit (@4622836-4622917), then what the
+    # app only reads (@4518280-4518359, @4518622, @4518890-4518970). The rooms a
+    # schedule drives are in `zones[0].zoneN.rooms`. `timezone` is a position.
     re.compile(
         r"scheduling|active|once|period|startDate|endDate|timeSlots|startTime|endTime"
-        r"|temperature|weekType|days|day|thermostatList|intensity|zone[0-9]|zoneId"
-        r"|roomId|command|createdAt|updatedAt|" + _COMMAND_KEYS
+        r"|temperature|weekType|days|day|thermostatList|intensity|zones|zone[0-9]"
+        r"|rooms|id|zoneId|roomId|isWaterTank|command|createdAt|updatedAt|"
+        + _COMMAND_KEYS
     ),
-    frozenset({"name", "zoneName", "roomName", "timezone", "PK", "SK"}),
-    {"zoneId": _ID, "roomId": _ID, "thermostatList": _ID},
+    frozenset({"name", "zoneName", "roomName", "category", "timezone", "PK", "SK"}),
+    dict.fromkeys(("id", "zoneId", "roomId", "thermostatList"), _ID),
     _KEYED,
 )
 ZONE_KEYS = _Keys(

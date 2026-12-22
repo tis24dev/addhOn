@@ -573,6 +573,62 @@ class MaskTest(unittest.TestCase):
             {name: value for name, value in row.items() if name not in ("PK", "SK")},
         )
 
+    def test_a_schedule_says_which_rooms_it_drives(self) -> None:
+        # The form the app saves (`getPayload`): `zones` is a list of one object, its
+        # keys the zones, each with the rooms chosen.
+        row = {
+            "name": "Inverno",
+            "days": [{"day": "Monday", "timeSlots": [
+                {"startTime": "06:00", "endTime": "14:00", "temperature": 18}]}],
+            "active": True,
+            "zones": [
+                {
+                    "zone1": {
+                        "id": 1,
+                        "zoneName": "Piano terra",
+                        "rooms": [
+                            {"id": 3, "roomName": "SalottoAnna",
+                             "category": "ATW.ROOMS.CATEGORY.X"},
+                            {"roomId": "4", "zoneId": 1, "roomName": "",
+                             "category": "Taverna"},
+                        ],
+                    },
+                    "zone2": {"id": 2, "rooms": [{"id": "0011q00000xXxXxXAA"}]},
+                    "Mansarda": {"id": 3},
+                }
+            ],
+            "timezone": "Europe/Rome",
+            "isWaterTank": False,
+        }
+        body = {"scheduling": [row]}
+        out = _read(_Session(schedule=(200, body)))["schedule"]["data"]["scheduling"][0]
+        self.assertEqual(
+            {
+                "name": {"type": "str", "len": 7},
+                "days": row["days"],
+                "active": True,
+                "zones": [
+                    {
+                        "zone1": {
+                            "id": 1,
+                            "zoneName": {"type": "str", "len": 11},
+                            "rooms": [
+                                {"id": 3, "roomName": {"type": "str", "len": 11},
+                                 "category": "ATW.ROOMS.CATEGORY.X"},
+                                {"roomId": "4", "zoneId": 1, "roomName": "",
+                                 "category": {"type": "str", "len": 7}},
+                            ],
+                        },
+                        "zone2": {"id": 2, "rooms": [{"id": {"type": "str", "len": 18}}]},
+                        "***": {"id": {"type": "int", "len": 1}},
+                    }
+                ],
+                "timezone": {"type": "str", "len": 11},
+                "isWaterTank": False,
+            },
+            out,
+        )
+
     def test_the_zones(self) -> None:
         zones = self.results["zones"]
         self.assertEqual(["airToWaterConfiguration", "favourite"], zones["modules"])

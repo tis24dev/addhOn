@@ -19,7 +19,7 @@ Per appliance the dump carries, beyond the bare key list it used to emit:
                     reporter before it can even be diagnosed.
   * `appliance_attributes` - the attributes of this unit in the account's appliance
                     list, as of setup: every name, and the values of the keys known to
-                    be a version or a type (`dump_mask`, issue #158);
+                    be a version, a type or a heat pump's setup (`dump_mask`, #158);
   * `attributes`  - the attribute VALUES (telemetry/state), recursively redacted;
   * `statistics` / `attributes_overridden` - where those values came from.
                     `attributes` is the flat result of merging the statistics
@@ -980,8 +980,8 @@ def _model_attributes(appliance) -> dict:
 
 _APPLIANCE_ATTRIBUTES_CAVEAT = (
     "From the appliance list read when the integration was set up, not refreshed since. "
-    "Names are complete; a value is shown only for keys known to be a version or a "
-    "type, the others give type and length."
+    "Names are complete; a value is shown only for keys known to be a version, a type "
+    "or a heat pump's setup, the others give type and length."
 )
 
 

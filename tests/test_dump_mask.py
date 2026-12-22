@@ -68,6 +68,20 @@ class ApplianceAttributesTest(unittest.TestCase):
             block["values"],
         )
 
+    def test_the_setup_of_an_air_to_water_heat_pump_shows(self) -> None:
+        # All that the app reads for an AW from the attributes of the appliance.
+        setup = {
+            "configSetup": "05",
+            "zone1Type": "1",
+            "zone2Type": "4",
+            "dhwType": "1",
+            "bufferTankStatus": "0",
+            "dhwTankHeaterStatus": "1",
+            "auxiliaryHeatSource": "2",
+            "tempDeltaDhw": "-10",
+        }
+        self.assertEqual(setup, _block({"attributes": setup}, "AW")["values"])
+
     def test_every_type_has_the_block(self) -> None:
         kinds = [v for k, v in vars(const).items() if k.startswith("APPLIANCE_")
                  and isinstance(v, str)]

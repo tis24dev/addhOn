@@ -21,8 +21,8 @@ the notes were generated automatically carry a link to their diff instead of a s
   meaning is guessed from the name. There are no controls, no zone 2 and no energy yet.
 - **The diagnostics file lists the attributes the account's appliance list gives each
   appliance**, for every type: a new `appliance_attributes` section with all the names.
-  A value is shown only for keys known to be a version or a type; any other key, an
-  account id included, gives just the type and length of its value.
+  A value is shown only for keys known to be a version, a type or a heat pump's setup;
+  any other key, an account id included, gives just the type and length of its value.
 - **The diagnostics file of an air-to-water heat pump carries what the hOn app reads
   about it** (#158): the attributes that say how zones and hot water are connected, the
   energy statistics, the error log, the schedules and the zone configuration. The five
