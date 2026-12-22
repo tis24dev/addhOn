@@ -1527,6 +1527,9 @@
     "hpwh_boost_at_target": {
       "message": "Le boost ne peut pas démarrer : l'eau est déjà à la température définie."
     },
+    "hpwh_fahrenheit_unit": {
+      "message": "La température n'a pas été envoyée : le chauffe-eau est réglé en Fahrenheit, ce qui n'est pas encore pris en charge. Réglez-le en Celsius sur son panneau ou utilisez l'application hOn."
+    },
     "hpwh_set_temperature_operation_mode": {
       "message": "Définissez le mode avec set_operation_mode, puis la température."
     },

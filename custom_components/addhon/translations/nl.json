@@ -1527,6 +1527,9 @@
     "hpwh_boost_at_target": {
       "message": "Boost kan niet starten: het water heeft de ingestelde temperatuur al bereikt."
     },
+    "hpwh_fahrenheit_unit": {
+      "message": "De temperatuur is niet verzonden: de boiler staat op Fahrenheit, wat nog niet wordt ondersteund. Zet hem op het bedieningspaneel op Celsius of gebruik de hOn-app."
+    },
     "hpwh_set_temperature_operation_mode": {
       "message": "Stel eerst de modus in met set_operation_mode en daarna de temperatuur."
     },

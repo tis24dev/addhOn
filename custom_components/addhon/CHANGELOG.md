@@ -11,6 +11,14 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **No temperature is sent to a heat-pump water heater set to Fahrenheit**: on the M7,
+  M8, M17 and M18 series with the panel in Fahrenheit, a new target is refused with a
+  message. The new hOn app works in Fahrenheit there; this is a precaution, not yet
+  seen on a real appliance. Power, mode changes and readings are unchanged.
+- **M17 and M18 heat-pump water heaters in Eco show an unknown state** (hOn app
+  2.33.5): they follow a weekly programme of their own that is not supported yet, so
+  the state sensor no longer reads "Working" there, and the eco window sensor is
+  unknown. Their controls are unchanged.
 - **Vertical louvre positions have names** (hOn app 2.33.5): on air conditioners
   that offer them, the bare options "1" and "3" are now "Ceiling" and "Carpet", 9 is
   "Surround" and "Position 5" reads "Boost". An automation or a scene that selects "1"

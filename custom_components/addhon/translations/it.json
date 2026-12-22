@@ -1527,6 +1527,9 @@
     "hpwh_boost_at_target": {
       "message": "Il boost non parte: l'acqua è già alla temperatura impostata."
     },
+    "hpwh_fahrenheit_unit": {
+      "message": "Temperatura non inviata: lo scaldacqua è impostato in Fahrenheit, non ancora supportato. Impostalo in Celsius dal pannello oppure usa l'app hOn."
+    },
     "hpwh_set_temperature_operation_mode": {
       "message": "Imposta la modalità con set_operation_mode, poi la temperatura."
     },

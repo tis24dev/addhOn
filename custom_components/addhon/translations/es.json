@@ -1527,6 +1527,9 @@
     "hpwh_boost_at_target": {
       "message": "El boost no puede iniciarse: el agua ya está a la temperatura establecida."
     },
+    "hpwh_fahrenheit_unit": {
+      "message": "La temperatura no se ha enviado: el calentador está configurado en Fahrenheit, que todavía no es compatible. Cámbialo a Celsius en su panel o usa la aplicación hOn."
+    },
     "hpwh_set_temperature_operation_mode": {
       "message": "Establece el modo con set_operation_mode y después la temperatura."
     },

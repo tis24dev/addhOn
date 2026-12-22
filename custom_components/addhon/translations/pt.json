@@ -1527,6 +1527,9 @@
     "hpwh_boost_at_target": {
       "message": "O boost não pode iniciar: a água já está à temperatura definida."
     },
+    "hpwh_fahrenheit_unit": {
+      "message": "A temperatura não foi enviada: o termoacumulador está definido em Fahrenheit, o que ainda não é suportado. Defina Celsius no painel ou utilize a aplicação hOn."
+    },
     "hpwh_set_temperature_operation_mode": {
       "message": "Defina o modo com set_operation_mode e depois a temperatura."
     },

@@ -1527,6 +1527,9 @@
     "hpwh_boost_at_target": {
       "message": "Nie można uruchomić trybu boost: woda ma już ustawioną temperaturę."
     },
+    "hpwh_fahrenheit_unit": {
+      "message": "Temperatura nie została wysłana: podgrzewacz jest ustawiony na stopnie Fahrenheita, które nie są jeszcze obsługiwane. Ustaw na panelu stopnie Celsjusza lub użyj aplikacji hOn."
+    },
     "hpwh_set_temperature_operation_mode": {
       "message": "Najpierw ustaw tryb za pomocą set_operation_mode, a potem temperaturę."
     },
