@@ -30,7 +30,8 @@ the notes were generated automatically carry a link to their diff instead of a s
   are left as they are.
 - **The diagnostics file of an air-to-water heat pump carries what the hOn app reads
   about it** (#158): the attributes that say how zones and hot water are connected, the
-  energy statistics, the error log, the schedules and the zone configuration. The five
+  energy statistics with the date the cloud last stored them, the error log, the
+  schedules and the zone configuration. The five
   requests go out only while the file is being made and only for this type, once each: a
   refused one is written down with its status and never starts a new sign-in. The names
   of rooms, zones and schedules, account ids and the MAC address are not shown. The file

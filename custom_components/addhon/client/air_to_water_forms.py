@@ -6,10 +6,11 @@
 `transport/air_to_water_reads` sends them. Here is the one body they need, with the hOn
 app's keys (2.30.7, apk2 decomp.txt), and what a diagnostics file shows of the answers:
 one function per answer finds the part the app reads and reduces it. A value stays only
-for a key the app itself reads, and for some of those only in the form it must have; all
-else gives type and length (`dump_mask`). A key name stays if it reads like a field, or,
-where the user's own names could be the keys, if it is a known one. An answer in another
-form is reported as such, with the names found, and never passes for an empty one.
+for a key the app itself reads, plus the date the statistics were stored, and for some
+of those only in the form it must have; all else gives type and length (`dump_mask`). A
+key name stays if it reads like a field, or, where the user's own names could be the
+keys, if it is a known one. An answer in another form is reported as such, with the names
+found, and never passes for an empty one.
 
 Pure module: no request is made here.
 """
@@ -95,6 +96,10 @@ class _Keys:
 _APP_TEXT_KEY = re.compile(r"ATW(?:\.[A-Z0-9_]+)+")
 # Any translation key: `ATW.ERRORS.E7`, `ROBOT_CMD&CTRL.DASHBOARD.HISTORY`.
 _TEXT_KEY = re.compile(r"[A-Z0-9_&]+(?:\.[A-Z0-9_&]+)+")
+_MOMENT = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(?:[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?"
+)
 _ERROR_CODE = re.compile(r"[0-9A-Za-z]{1,6}")
 _ID = re.compile(r"[0-9]{1,4}|zone[0-9]{0,2}")
 # `ZoneType` is a digit (@1069871-1069880); a room's type can be a text key.
@@ -102,7 +107,12 @@ _TYPE = re.compile(r"[0-9]{1,4}|" + _APP_TEXT_KEY.pattern)
 
 _STATISTICS_KEYS = _Keys(
     # `stats.<series>.{H,D,M,Y}`; the app names seven series (@2305147-2305165).
-    re.compile(r"stats|[A-Za-z]{1,40}(?:EnergyConsumption|HeatProduction)|[HDMY]")
+    # `storageDate` is the one shown key the app does not read: it tells how often the
+    # cloud updates the series.
+    re.compile(
+        r"stats|[A-Za-z]{1,40}(?:EnergyConsumption|HeatProduction)|[HDMY]|storageDate"
+    ),
+    forms={"storageDate": _MOMENT},
 )
 _ERROR_KEYS = _Keys(
     # @1068445-1068455, @2666274-2666367, @4515613-4515645.

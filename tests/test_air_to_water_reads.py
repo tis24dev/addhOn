@@ -75,6 +75,8 @@ BODIES = {
         "payload": {
             "applianceType": "AW",
             "packageId": "SECRET-1688",
+            "updateId": 1688,
+            "storageDate": "2026-11-03 14:00",
             "stats": {
                 "heatHeatPumpEnergyConsumption": SERIES,
                 "dhwHeatPumpHeatProduction": SERIES,
@@ -538,7 +540,20 @@ class MaskTest(unittest.TestCase):
         self.assertEqual(
             {"type": "str", "len": 11}, data["packageId"]
         )
+        self.assertEqual({"type": "int", "len": 4}, data["updateId"])
         self.assertEqual(4, data["smartgrid"]["data"]["len"])
+
+    def test_the_storage_date_shows_only_as_a_date(self) -> None:
+        for value, shown in (
+            ("2026-11-03 14:00", True), ("2026-11-03", True), ("2026-11-03T14:00:05", True),
+            ("2026-11-03T14:00:05.123Z", True), ("2026-11-03T14:00:05+01:00", True),
+            ("", True), (None, True), ("Anna 2026-11-03", False), ("SECRET", False),
+            ("2026-11-03 Anna", False), (1796473915989, False), ("aabbccddeeff", False),
+        ):
+            with self.subTest(value=value):
+                body = {"payload": {"stats": {}, "storageDate": value}}
+                row = _read(_Session(statistics=(200, body)))["statistics"]
+                self.assertEqual(shown, row["data"]["storageDate"] == value)
 
     def test_the_error_log(self) -> None:
         data = self.results["error_log"]["data"]
