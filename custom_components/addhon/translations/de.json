@@ -1396,15 +1396,15 @@
       "fan_direction_vertical": {
         "name": "Vertikale Luftrichtung",
         "state": {
-          "ceiling": "Decke",
+          "1": "Decke",
           "position_2": "Position 2",
-          "carpet": "Boden",
+          "3": "Boden",
           "position_4": "Position 4",
           "position_5": "Boost",
           "position_6": "Position 6",
           "position_7": "Position 7",
           "swing": "Schwenken",
-          "surround": "Rundum"
+          "9": "Rundum"
         }
       },
       "fan_direction_horizontal": {

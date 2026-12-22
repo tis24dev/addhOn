@@ -110,36 +110,36 @@ class AcFanDirectionSelectTest(unittest.IsolatedAsyncioTestCase):
             v._attr_options,
         )
 
-    async def test_smart_air_flow_positions_have_their_own_keys(self) -> None:
-        # App 2.33.5 names 1, 3, 5 and 9 (ceiling, carpet, boost, surround). 5 keeps
-        # its key: only the text shown changes.
+    async def test_smart_air_flow_positions_keep_their_values_as_options(self) -> None:
+        # App 2.33.5 names 1, 3, 5 and 9 (ceiling, carpet, boost, surround). Only the
+        # text shown changes: the states and what select_option takes stay as they were,
+        # so an automation using "1" or "3" goes on working.
+        values = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
         added, settings, _ = await self._setup(
-            {
-                "windDirectionVertical": DirParam(
-                    "1", values=["1", "2", "3", "4", "5", "6", "7", "8", "9"]
-                )
-            }
+            {"windDirectionVertical": DirParam("1", values=values)},
+            attributes={"settings.windDirectionVertical": "1"},
         )
         v = self._by_key(added, "fan_direction_vertical")
         self.assertEqual(
-            ["ceiling", "position_2", "carpet", "position_4", "position_5",
-             "position_6", "position_7", "swing", "surround"],
+            ["1", "position_2", "3", "position_4", "position_5", "position_6",
+             "position_7", "swing", "9"],
             v._attr_options,
         )
-        for option, raw in (("ceiling", "1"), ("carpet", "3"), ("surround", "9")):
+        self.assertEqual("1", v.current_option)
+        for option in ("1", "3", "9"):
             with self.subTest(option=option):
                 await v.async_select_option(option)
-                self.assertEqual(raw, settings.sent["windDirectionVertical"])
-
-    def test_position_5_reads_boost_in_every_language(self) -> None:
+                self.assertEqual(option, settings.sent["windDirectionVertical"])
         base = REPO_ROOT / "custom_components" / "addhon"
         for path in (base / "strings.json", *sorted((base / "translations").glob("*.json"))):
             with self.subTest(path=path.name):
                 data = json.loads(path.read_text(encoding="utf-8"))
                 state = data["entity"]["select"]["fan_direction_vertical"]["state"]
+                for option in v._attr_options:
+                    self.assertTrue(state.get(option), option)
+                for option in ("1", "3", "9"):
+                    self.assertNotEqual(option, state[option])
                 self.assertEqual("Boost", state["position_5"])
-                for key in ("ceiling", "carpet", "surround"):
-                    self.assertTrue(state.get(key), key)
 
     async def test_vertical_per_model_no_7(self) -> None:
         added, _, _ = await self._setup(
@@ -365,7 +365,7 @@ class AcFanDirectionI18nTest(unittest.TestCase):
     def test_each_axis_has_one_swing_key(self) -> None:
         # The two axes are symmetric: each carries exactly one "swing" key (vertical value
         # 8, horizontal value 7) plus fixed "position_N" keys, and on the vertical axis the
-        # named Smart Air Flow positions; no "fixed" key on either.
+        # raw values of the named Smart Air Flow positions; no "fixed" key on either.
         # Holds in both languages.
         for lang in ("en", "it"):
             sel = self._select(lang)
@@ -376,11 +376,8 @@ class AcFanDirectionI18nTest(unittest.TestCase):
             self.assertNotIn("fixed", v_state)
             self.assertNotIn("fixed", h_state)
             self.assertTrue(
-                all(
-                    k in ("swing", "ceiling", "carpet", "surround") or k.startswith("position_")
-                    for k in v_state
-                ),
-                f"{lang}: vertical keys must be swing, a named position or position_N",
+                all(k == "swing" or k.isdigit() or k.startswith("position_") for k in v_state),
+                f"{lang}: vertical keys must be swing, a raw value or position_N",
             )
             self.assertTrue(
                 all(k == "swing" or k.startswith("position_") for k in h_state),

@@ -28,10 +28,9 @@ the notes were generated automatically carry a link to their diff instead of a s
   2.33.5): they follow a weekly programme of their own that is not supported yet, so
   the state sensor no longer reads "Working" there, and the eco window sensor is
   unknown. Their controls are unchanged.
-- **Vertical louvre options "1" and "3" now have a name** (hOn app 2.33.5): they are
-  "Ceiling" and "Carpet". **An automation or a scene that uses "1" or "3" has to be
-  updated** to the new values, `ceiling` and `carpet`. 9 is now "Surround", and
-  "Position 5" reads "Boost": its value stays `position_5`.
+- **Vertical louvre positions "1" and "3" now have a name** (hOn app 2.33.5): they are
+  shown as "Ceiling" and "Carpet", 9 as "Surround" and position 5 as "Boost". Only the
+  text changes: automations and scenes keep working with the same values.
 - **Cycle phases follow app 2.33.5**: a tumble dryer in phase 14 or 15 now reads
   "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
   sees those two. A washer or washer-dryer in phase 29 now reads "Rotation

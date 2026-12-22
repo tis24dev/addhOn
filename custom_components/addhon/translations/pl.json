@@ -1396,15 +1396,15 @@
       "fan_direction_vertical": {
         "name": "Pionowy kierunek nawiewu",
         "state": {
-          "ceiling": "Sufit",
+          "1": "Sufit",
           "position_2": "Pozycja 2",
-          "carpet": "Podłoga",
+          "3": "Podłoga",
           "position_4": "Pozycja 4",
           "position_5": "Boost",
           "position_6": "Pozycja 6",
           "position_7": "Pozycja 7",
           "swing": "Wahadłowy",
-          "surround": "Dookoła"
+          "9": "Dookoła"
         }
       },
       "fan_direction_horizontal": {

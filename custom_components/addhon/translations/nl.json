@@ -1396,15 +1396,15 @@
       "fan_direction_vertical": {
         "name": "Verticale luchtrichting",
         "state": {
-          "ceiling": "Plafond",
+          "1": "Plafond",
           "position_2": "Positie 2",
-          "carpet": "Vloer",
+          "3": "Vloer",
           "position_4": "Positie 4",
           "position_5": "Boost",
           "position_6": "Positie 6",
           "position_7": "Positie 7",
           "swing": "Zwenken",
-          "surround": "Rondom"
+          "9": "Rondom"
         }
       },
       "fan_direction_horizontal": {
