@@ -34,8 +34,9 @@ dumps (apk2/analysis/issue131-wm-delay/2-motore-durata-hqd.md, strumenti/duratio
 
 Haier corrected the engine in the 2.33.5 app, and this module follows it: a formula
 key matches a whole `|` part, `default` covers what nothing lists, an unset `optN` is
-'0', a term that fails is 0 and `remainingTime4` is read. The changed functions were
-checked against that version's bytecode executed in Node.
+'0' and is filled from the model's `options`, a term that fails is 0, `remainingTime4`
+is read, Keep Fresh adds nothing, and the wash-only washer-dryer counts no drying. The
+changed functions were checked against that version's bytecode executed in Node.
 Values follow the JavaScript model the decompiled code runs on: objects are dicts with
 string keys, numbers are floats, `_UNDEFINED` is `undefined` as opposed to None (null),
 and the coercions that decide a result (`Number()`, truthiness, `String()`) are kept.
@@ -1093,7 +1094,8 @@ def _cycle_duration_in_selection(
     _synthetic: Any = _UNDEFINED,
     dry_off: Any = _UNDEFINED,
 ):
-    """`getCycleDurationInSelection` @1403766-1404392: the washer and tumble-dryer branches.
+    """`getCycleDurationInSelection` @1403766-1404392, as 2.33.5 @1361837-1362542 has it:
+    the washer and tumble-dryer branches.
 
     The ancillaries the HQD engine reads are the CATALOGUE's (`catalogue.ancillaryParameters`),
     never the command's (@1404073-1404090, @1404292-1404306). A washer off HQD has the
@@ -1112,8 +1114,11 @@ def _cycle_duration_in_selection(
             catalogue, "ancillaryParameters", "programRules", "enumValues", "addWashDefaultTime", "stainType"
         )  # @1403824-1403851
     selected = params
-    if _js_number(_optional(params, "dryLevel")) > 0:  # @1403852-1403864
-        selected = _assign(params, {"dryTime": "0"})  # @1403865-1403872
+    if _truthy(params) and _js_in("permanentPressStatus", params):
+        # Keep Fresh adds nothing to the duration (2.33.5 @1361934).
+        selected = _assign(params, {"permanentPressStatus": "0"})
+    if _js_number(_optional(selected, "dryLevel")) > 0:  # @1403852-1403864
+        selected = _assign(selected, {"dryTime": "0"})  # @1403865-1403872
     program_type = _optional(catalogue, "ancillaryParameters", "programType", "fixedValue")
     attributes: Any = _UNDEFINED
     if (
@@ -1177,6 +1182,7 @@ def _cycle_duration_in_selection(
         _optional(attributes, "platform"), "HQD"
     ):  # @1404041-1404056
         return None
+    selected = _with_option_slots(selected, _optional(model, "options"))
     nodes = _optional(catalogue, "ancillaryParameters")
     mapped = _map_command_parameters({} if _nullish(nodes) else nodes, program_type, True)
     duration = _common_cycle_duration(
@@ -1187,8 +1193,23 @@ def _cycle_duration_in_selection(
     return duration
 
 
+def _with_option_slots(params: Any, options: Any) -> Any:
+    """The washer's parameters with every option slot of the model's `options`
+    (`optN` -> parameter name) holding that parameter's value, '0' for none; a slot
+    already among them is kept. 2.33.5 @1362162-1362235."""
+    if not _truthy(params) or not _truthy(options):
+        return params
+    out = params
+    for slot in _object_keys(options):
+        if _OPTION_SLOT.fullmatch(slot) and not _js_in(slot, params):
+            value = _get(params, _get(options, slot))
+            out = _assign(out, {slot: "0" if _nullish(value) else value})
+    return out
+
+
 def _one_programs_duration(argument: dict) -> dict:
-    """`calculateOneProgramsDuration` @1401487-1401672: `{'standard': d[, 'W+D' | 'D': d]}`."""
+    """`calculateOneProgramsDuration` @1401487-1401672 (2.33.5 @1357417-1357630):
+    `{'standard': d[, 'W+D' | 'D': d]}`."""
     appliance_type = _get(argument, "applianceType")
     remaining_times = _get(argument, "remainingTimes")
     attributes = _get(argument, "attributes")
@@ -1209,7 +1230,9 @@ def _one_programs_duration(argument: dict) -> dict:
         "remainingTimes": remaining_times,
     }
     model = {"applianceModel": {"attributes": attributes}, "options": options}
-    dry_off = _strict_equal(appliance_type, "WD") and _strict_equal(washing, "W+D")  # @1401573-1401586
+    dry_off = _strict_equal(appliance_type, "WD") and (
+        _strict_equal(washing, "W+D") or _strict_equal(washing, "W")  # 'W' since 2.33.5
+    )  # @1401573-1401586
     out = {
         "standard": _cycle_duration_in_selection(
             appliance_type, params, ancillary, catalogue, model, _UNDEFINED, dry_off
@@ -1273,6 +1296,7 @@ def programme_duration(
         stripped = _strip_td_wm_keys(catalogue_ancillary)  # @2625002-2625011
         mapped = _map_command_parameters(stripped, _optional(stripped, "programType", "fixedValue"))
         params = _strip_td_wm_keys(_js_value(dict(parameters)))
+        options = getattr(appliance, "options", None)
         argument = {
             "applianceType": getattr(appliance, "appliance_type", ""),
             "dictionaryParams": {"ancillaryParameters": stripped if _truthy(stripped) else None},
@@ -1288,7 +1312,7 @@ def programme_duration(
             },
             "remainingTimes": remaining_times if _truthy(remaining_times) else None,
             "attributes": _js_value(_attribute_rows(model_attributes)),
-            "options": _UNDEFINED,
+            "options": _js_value(options) if isinstance(options, Mapping) else _UNDEFINED,
         }  # @2625045-2625127
         durations = _one_programs_duration(argument)
         program_type = _optional(mapped, "programType")

@@ -169,7 +169,7 @@
       "suggestedLoadW": 4.5,
       "tempContribution": "1"
      },
-     "expected": 30.0,
+     "expected": 29.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -218,7 +218,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 42.0,
+     "expected": 41.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -266,7 +266,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 32.0,
+     "expected": 31.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -314,7 +314,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 32.0,
+     "expected": 31.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "1",
@@ -361,7 +361,7 @@
       "suggestedLoadW": "4.5",
       "tempContribution": "1"
      },
-     "expected": 32.0,
+     "expected": 31.0,
      "parameters": {
       "antiAllergyStatus": "0",
       "anticrease": "0",

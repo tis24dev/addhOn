@@ -204,6 +204,15 @@ class App2335DurationTest(unittest.TestCase):
             with self.subTest(parameters=parameters):
                 self.assertEqual(17.0, self._spin(parameters, tree))
 
+    def test_an_option_slot_reads_its_parameter_through_the_models_options(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimePrewash+40",
+            "remainingTimePrewash": {"opt1": {"0": 0, "default": "opt1+20"}},
+        }
+        options = {"opt1": "prewash"}
+        self.assertEqual(61.0, _minutes(formulas, {"prewash": "1"}, options=options))
+        self.assertEqual(40.0, _minutes(formulas, {"prewash": "0"}, options=options))
+
     def test_an_absent_option_slot_is_zero(self) -> None:
         formulas = {
             "remainingTime": "remainingTimePrewash+40",
@@ -235,6 +244,22 @@ class App2335DurationTest(unittest.TestCase):
         self.assertEqual(30.0, _minutes(formulas, {"prCode": "1"}))
         formulas["remainingTime2"] = "39+1"
         self.assertEqual(40.0, _minutes(formulas, {"prCode": "1"}))
+
+    def test_keep_fresh_adds_no_minutes(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeAntiWrinkle+40",
+            "remainingTimeAntiWrinkle": {"permanentPressStatus": {"0": 0, "default": 1}},
+        }
+        self.assertEqual(40.0, _minutes(formulas, {"permanentPressStatus": "1"}))
+
+    def test_the_standard_duration_of_a_wash_only_washer_dryer_start_has_no_drying(self) -> None:
+        formulas = {
+            "remainingTime": "remainingTimeMainDry+40",
+            "remainingTimeMainDry": {"dryProgFlag": {"0": 0, "default": 50}},
+        }
+        parameters = {"dryProgFlag": "1", "dryTime": "0", "dryLevel": "0"}
+        self.assertEqual(40.0, _minutes(formulas, parameters, kind="WD"))
+
 
 class LexerTest(unittest.TestCase):
     def _value(self, expression: str, values: dict) -> float:

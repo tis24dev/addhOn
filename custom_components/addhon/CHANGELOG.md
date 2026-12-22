@@ -38,6 +38,9 @@ the notes were generated automatically carry a link to their diff instead of a s
   "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
   sees those two. A washer or washer-dryer in phase 29 now reads "Rotation
   start", and an HQD model in phase 30 reads "Weighing", instead of unknown.
+- **Keep Fresh and washer-dryer options count in a programme's duration as in the hOn
+  app**: Keep Fresh adds no minutes, the options a model writes as numbered slots are
+  now taken into account, and a wash-only washer-dryer cycle counts no drying.
 - **Programme durations on HQD washers and dryers follow the current hOn app**: Haier
   corrected how the app works a duration out of the model's formulas, and addhOn had
   copied the old way. On a Candy BP 49SBL8-FR a cycle estimated at 1 minute in the cycle
