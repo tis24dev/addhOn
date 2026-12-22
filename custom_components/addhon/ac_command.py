@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping
 import logging
+from types import MappingProxyType
 
 from homeassistant.exceptions import HomeAssistantError
 
@@ -35,7 +36,18 @@ _LOGGER = logging.getLogger(__name__)
 
 AC_START_COMMAND = "startProgram"
 AC_STOP_COMMAND = "stopProgram"
-AC_ENERGY_SAVING_PARAM = "energySavingStatus"
+# The AC settings switches not built where the schema fixes their parameter at '0',
+# as {switch key: parameter}. The list is closed to these three (owner's decisions of
+# 2026-12-22). "Fixed at '0'" alone does NOT prove a command is ignored: on a live
+# AS68PDAHRA the three others tried, `freshAirStatus`, `lockStatus` and
+# `electricHeatingStatus`, are fixed the same way and were reported on after a send,
+# while `lightStatus`, `halfDegreeSettingStatus` and `energySavingStatus` stayed at 0.
+# One model only. Do not add a parameter here from the schema alone.
+AC_WITHHELD_SWITCHES: Mapping[str, str] = MappingProxyType({
+    "energy_saving": "energySavingStatus",
+    "light": "lightStatus",
+    "half_degree": "halfDegreeSettingStatus",
+})
 
 # Wind-direction parameters that may be 0 (device off): to be sanitized.
 AC_WIND_DIR_PARAMS = ("windDirectionVertical", "windDirectionHorizontal")
@@ -61,16 +73,20 @@ def _fixed_at_zero(param) -> bool:
     )
 
 
-def energy_saving_withheld(appliance) -> bool:
-    """True when the schema says the hOn app offers no energy saving on this unit.
+def ac_switch_withheld(appliance, key: str) -> bool:
+    """True when the AC switch `key` is not to be built on this unit.
 
-    The app (2.33.5, "AI ECO") asks `hasAiEcoCapability`: some program of
-    `startProgram` carries `energySavingStatus` and does not fix it at '0' (apk3
-    decomp.txt:2168513-2168570). Here the switch writes `settings`, so both have to
-    say no: fixed at '0' there, and in every program. True only on a positive answer:
-    a missing or unreadable schema is False, so the switch and its registry entry stay.
+    Only for the keys of `AC_WITHHELD_SWITCHES`, and only for an air conditioner: the
+    caller checks the type, since the light of a wine cellar or a hood is another
+    matter. The shape of the rule is the app's `hasAiEcoCapability` for energy saving
+    (2.33.5, apk3 decomp.txt:2168513-2168570: some program of `startProgram` carries
+    the parameter and does not fix it at '0'). The switch writes `settings`, so both
+    have to say no: fixed at '0' there, and in every program. True only on a positive
+    answer: a missing or unreadable schema is False, so the switch and its registry
+    entry stay.
     """
-    if not _fixed_at_zero(settings_param(appliance, AC_ENERGY_SAVING_PARAM)):
+    param = AC_WITHHELD_SWITCHES.get(key)
+    if param is None or not _fixed_at_zero(settings_param(appliance, param)):
         return False
     start = get_command(appliance, AC_START_COMMAND)
     categories = getattr(start, "categories", None)
@@ -80,7 +96,7 @@ def energy_saving_withheld(appliance) -> bool:
         parameters = getattr(program, "parameters", None)
         if not parameters:
             return False
-        parameter = parameters.get(AC_ENERGY_SAVING_PARAM)
+        parameter = parameters.get(param)
         if parameter is not None and not _fixed_at_zero(parameter):
             return False
     return True

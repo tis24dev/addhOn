@@ -14,10 +14,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 - **Washer phase 29 counts as the rotation after the cycle** (hOn app 2.33.5), like
   phase 20: "Keep Fresh" turns on, the program select keeps the program of the cycle,
   and the care events fire. The Pause switch is unchanged.
-- **The "Energy saving" switch is gone from air conditioners where the hOn app does not
-  offer it**: on those models the value is fixed in the appliance's command list, and
-  the switch is now removed from Home Assistant. An automation or a dashboard card
-  that uses it has to be updated.
+- **The "Energy saving", "Light" and "Half degree" switches are gone from air
+  conditioners that fix them off**: each is removed from Home Assistant only where the
+  appliance's command list leaves no way to turn it on. An automation or a dashboard
+  card that uses one of them has to be updated.
 - **A live-update topic the cloud refuses is retried**: the refusal was read as a
   subscription, so that appliance stayed without live updates, with "Subscribed" in the
   log. It is now asked again, up to three times per connection as the hOn app does,
