@@ -38,9 +38,10 @@ the notes were generated automatically carry a link to their diff instead of a s
   "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
   sees those two. A washer or washer-dryer in phase 29 now reads "Rotation
   start", and an HQD model in phase 30 reads "Weighing", instead of unknown.
-- **A washer-dryer start with a drying time no longer sends the dry level "0"**: the
-  current hOn app leaves the level out of such a start. It is a rare case, reached with a
-  programme or a saved favourite that holds both values.
+- **A washer-dryer start with a drying time no longer sends the dry level "0"** where
+  the model is not on the HQD platform: the current hOn app leaves the level out of such
+  a start. It is a rare case, reached with a programme or a saved favourite that holds
+  both values. HQD washer-dryers are unchanged.
 - **Keep Fresh and washer-dryer options count in a programme's duration as in the hOn
   app**: Keep Fresh adds no minutes, the options a model writes as numbered slots are
   now taken into account, and a wash-only washer-dryer cycle counts no drying.

@@ -1307,11 +1307,12 @@ def _build_sample_wd(program: str):
 
 
 class DryLevelBesideADryingTimeTest(unittest.TestCase):
-    """The app 2.33.5 never sends a dry level "0" beside a drying time on a washer or a
-    washer-dryer: `delete parameters.dryLevel` after `checkDryAndAutodoseOptions`
-    (apk3 decomp.txt:2667124-2667161)."""
+    """The app 2.33.5's new programme screen does not send a dry level "0" beside a
+    drying time on a washer or a washer-dryer: `delete parameters.dryLevel` after
+    `checkDryAndAutodoseOptions` (apk3 decomp.txt:2667124-2667161). An HQD
+    washer-dryer is left as it was: its own screen keeps the "0"."""
 
-    def _start(self, level, time, *, kind="WD", program_type="W+D"):
+    def _start(self, level, time, *, kind="WD", program_type="W+D", platform=None):
         schema = {
             "parameters": {
                 "dryLevel": {"typology": "enum", "category": "command", "mandatory": 1,
@@ -1333,7 +1334,9 @@ class DryLevelBesideADryingTimeTest(unittest.TestCase):
                 return True
 
         appliance = types.SimpleNamespace(
-            appliance_type=kind, model_attributes={}, zone=0, options={}, commands={},
+            appliance_type=kind,
+            model_attributes={"platform": platform} if platform else {},
+            zone=0, options={}, commands={},
             api=Api(), sync_payload_to_params=lambda params: None,
             sync_params_to_command=lambda name: None,
         )
@@ -1350,6 +1353,20 @@ class DryLevelBesideADryingTimeTest(unittest.TestCase):
                     params = self._start("0", "30", kind=kind, program_type=program_type)
                     self.assertNotIn("dryLevel", params)
                     self.assertEqual(30.0, float(params["dryTime"]))
+
+    def test_an_hqd_washer_dryer_keeps_its_level_zero(self) -> None:
+        # The HQD Haier start screen puts `dryLevel "0"` in with the drying on and
+        # leaves it there (`checkWashParameters`, apk3 decomp.txt:4474120-4474314).
+        for platform in ("HQD", "hqd"):
+            with self.subTest(platform=platform):
+                params = self._start("0", "30", platform=platform)
+                self.assertEqual("0", str(params["dryLevel"]))
+                self.assertEqual(30.0, float(params["dryTime"]))
+
+    def test_an_hqd_washer_and_a_chg_washer_dryer_drop_it(self) -> None:
+        for kind, platform in (("WM", "HQD"), ("WD", "CHG")):
+            with self.subTest(kind=kind, platform=platform):
+                self.assertNotIn("dryLevel", self._start("0", "30", kind=kind, platform=platform))
 
     def test_without_a_drying_time_the_level_zero_goes(self) -> None:
         params = self._start("0", "0")
