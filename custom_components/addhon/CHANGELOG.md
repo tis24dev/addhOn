@@ -23,6 +23,12 @@ the notes were generated automatically carry a link to their diff instead of a s
   appliance**, for every type: a new `appliance_attributes` section with all the names.
   A value is shown only for keys known to be a version or a type; any other key, an
   account id included, gives just the type and length of its value.
+- **The diagnostics file of an air-to-water heat pump carries what the hOn app reads
+  about it** (#158): the attributes that say how zones and hot water are connected, the
+  energy statistics, the error log, the schedules and the zone configuration. The five
+  requests go out only while the file is being made and only for this type, once each: a
+  refused one is written down with its status and never starts a new sign-in. The names
+  of rooms, zones and schedules, account ids and the MAC address are not shown.
 - **Power on, power off and mode changes keep the air conditioner's settings**: on an
   air conditioner driven by programmes, these commands went out with the factory
   defaults, so the vertical louvre went back to position 5, the target temperature

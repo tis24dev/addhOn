@@ -450,6 +450,9 @@ class CallSiteTableIsCompleteTest(unittest.TestCase):
         "read_inventory_signature": "budget.APPLIANCE_LIST",
         # Two GETs of `cellar/v1` for the diagnostics dump (issue #149).
         "probe_wine_cellar_sync": "budget.CELLAR_PROBE",
+        # Five requests, each sent once and never signing in, for the diagnostics dump
+        # of an air-to-water heat pump (issue #158).
+        "read_air_to_water_sync": "budget.AW_READS_CAP",
         # One GET of `config/v1/troubleshooting` when an error code appears.
         "troubleshooting_sync": "budget.TROUBLESHOOTING",
         # One GET of the context of the appliance a command went to, per zone clone (B7-3).

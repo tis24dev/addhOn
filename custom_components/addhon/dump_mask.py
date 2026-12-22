@@ -55,6 +55,9 @@ _MAC_VALUE_RE = re.compile(
     r"|(?=[0-9]*[A-Fa-f])[0-9A-Fa-f]{12,}"
     r"|(?<![0-9])[0-9]{12}(?![0-9])"
 )
+# What a field name looks like: `airToWaterConfiguration`, `zone1`, `D`.
+_FIELD_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,39}")
+_LONG_NUMBER_RE = re.compile(r"[0-9]{5}")
 # Longer than any version, type, code or date these blocks show.
 _CLEAR_MAX_CHARS = 64
 
@@ -91,13 +94,27 @@ def visible_name(name: Any) -> str:
     return HIDDEN if _MAC_NAME_RE.search(text) else text
 
 
+def safe_name(name: Any) -> str:
+    """A key name of a cloud answer, hidden unless it reads like a field name.
+
+    Stricter than `visible_name`: an answer can be keyed by an id or by a name somebody
+    typed, which the attributes of an appliance are not.
+    """
+    text = visible_name(name)
+    if _FIELD_NAME_RE.fullmatch(text) and not _LONG_NUMBER_RE.search(text):
+        return text
+    return HIDDEN
+
+
 def masked(
-    pairs: Iterable[tuple[Any, Any]], value_fn: Callable[[Any, Any], Any]
+    pairs: Iterable[tuple[Any, Any]],
+    value_fn: Callable[[Any, Any], Any],
+    name_fn: Callable[[Any], str] = visible_name,
 ) -> dict[str, Any]:
-    """{visible name: value_fn(name, value)}, two hidden names kept apart."""
+    """{shown name: value_fn(name, value)}, two hidden names kept apart."""
     out: dict[str, Any] = {}
     for name, value in pairs:
-        label = base = visible_name(name)
+        label = base = name_fn(name)
         count = 1
         while label in out and base == HIDDEN:
             count += 1

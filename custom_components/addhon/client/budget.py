@@ -141,6 +141,14 @@ COMMAND = cap(budget(1))
 # The Virtual Wine Cellar probe of a diagnostics download (issue #149): two GETs in
 # sequence, each of which may re-login inline like a command.
 CELLAR_PROBE = cap(budget(2))
+# The extra reads of an air-to-water heat pump, in a diagnostics download as well (issue
+# #158): five requests in sequence. Not `cap()`: they are sent with the tokens held and
+# never sign in. AW_READ bounds one of them and AW_READS the series, both inside the
+# coroutine, which then says which reads it did not reach; the cap only catches a loop
+# that stopped. Tighter than a normal request because a person is waiting for a file.
+AW_READ = 15
+AW_READS = 4 * AW_READ
+AW_READS_CAP = AW_READS + _CAP_MARGIN
 # The troubleshooting text of one appliance error: one GET, which may re-login inline.
 # One appliance's context read again after a command (B7-3): the same.
 COMMAND_REFRESH = cap(CYCLE_READ)

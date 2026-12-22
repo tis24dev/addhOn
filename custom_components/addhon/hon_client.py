@@ -25,6 +25,7 @@ from .client.catalog_repository import (
 # samples, and shadowing the scope factory there would be a trap for the next edit.
 from .client.phase import phase as phase_scope
 from .client.inventory import inventory_signature
+from .client.transport.air_to_water_reads import all_not_run
 from .client.transport.values import AUTH_BACKEND_SALESFORCE
 from .command_dispatch import CommandDispatcher, CommandPatch
 from .debug_utils import debug_key_sample, redact_email, redact_id, redact_mac
@@ -975,6 +976,24 @@ class HonClient:
         if not callable(probe):
             return None
         return self._run_on_hon_loop(probe(), budget.CELLAR_PROBE)
+
+    def read_air_to_water_sync(self, appliance) -> dict[str, dict[str, Any]]:
+        """The extra reads of an air-to-water heat pump on the dedicated loop (#158).
+
+        To be called in executor, and only by a diagnostics download. Never raises: the
+        reads write their outcomes into `results` one by one, so an expired watchdog or
+        an unload costs the ones still to come and not the ones done.
+        """
+        api = getattr(self._hon_instance, "_api", None)
+        read = getattr(api, "read_air_to_water", None)
+        if not callable(read):
+            return all_not_run("no_session")
+        results = all_not_run("not_reached")
+        try:
+            self._run_on_hon_loop(read(appliance, results), budget.AW_READS_CAP)
+        except Exception as err:  # noqa: BLE001 - what was read is still worth having
+            _LOGGER.debug("Air-to-water reads cut short: %s", type(err).__name__)
+        return dict(results)
 
     def troubleshooting_sync(self, params: dict[str, str]) -> dict | None:
         """The cloud's help text for one appliance error, on the dedicated loop.

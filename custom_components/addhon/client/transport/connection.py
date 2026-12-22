@@ -494,6 +494,25 @@ class HonConnection:
         async with self._intercept(self.session.post, *args, **kwargs) as response:
             yield response
 
+    @asynccontextmanager
+    async def send_once(
+        self, method: str, url: str, **kwargs: Any
+    ) -> AsyncIterator[aiohttp.ClientResponse]:
+        """One request with the tokens held now, handed back whatever its status.
+
+        For the reads of a diagnostics file (issue #158), which want to know what the
+        cloud answers and must not cost the session anything: no renewal beforehand, no
+        renewal or sign-in on a 401/403, no redirect followed, no replacement token
+        adopted, and no trace in the login gate, the generation or the cached re-auth
+        error. The caller checks that there are tokens to send.
+        """
+        headers = build_auth_headers(self.auth.cognito_token, self.auth.id_token)
+        send = getattr(self.session, method)
+        async with send(
+            url, headers=headers, allow_redirects=False, **kwargs
+        ) as response:
+            yield response
+
     async def submit_mfa_code(self, context: Any, code: str) -> None:
         """Resume a paused 2FA login: verify the OTP on the auth, then adopt the
         freshly minted tokens (so the rest of setup runs without re-authenticating)."""

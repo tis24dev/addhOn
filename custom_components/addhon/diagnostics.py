@@ -89,11 +89,15 @@ from datetime import datetime, timezone
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from .client.air_to_water_forms import APPLIANCE as AW_READ_APPLIANCE
+from .client.air_to_water_forms import setup_attribute_sources
 from .client.engine.cycle_log import is_identity_key
+from .client.transport.air_to_water_reads import all_not_run
 from .const import (
     ACCOUNT_DEVICE_SUFFIX,
     APPLIANCE_AC,
     APPLIANCE_AP,
+    APPLIANCE_AW,
     APPLIANCE_FR,
     APPLIANCE_FRE,
     APPLIANCE_HO,
@@ -985,6 +989,31 @@ def _appliance_attributes(appliance) -> dict:
         "as_of": "setup",
         "caveat": _APPLIANCE_ATTRIBUTES_CAVEAT,
         **attribute_block(getattr(appliance, "info", None)),
+    }
+
+
+_AIR_TO_WATER_CAVEAT = (
+    "Read from the cloud while this file was being made, each request sent once: a "
+    "refusal is reported, never retried. Values of keys the hOn app does not read, and "
+    "names the user wrote, give type and length."
+)
+
+
+def _air_to_water_section(attribute_block: Mapping, reads: Mapping | None) -> dict:
+    """What an air-to-water heat pump adds to its block (issue #158).
+
+    `reads` is what `_air_to_water_reads` brought back, None for a caller with no
+    client. The bodies were already reduced where they were read (`air_to_water_forms`).
+    """
+    reads = all_not_run("no_session") if reads is None else reads
+    return {
+        "caveat": _AIR_TO_WATER_CAVEAT,
+        # The question the reads were added for: which source, if any, says how the
+        # unit is connected.
+        "setup_attributes": setup_attribute_sources(
+            attribute_block, reads[AW_READ_APPLIANCE]
+        ),
+        "reads": dict(reads),
     }
 
 
@@ -4622,6 +4651,7 @@ def _appliance_block(
     now: datetime | None = None,
     energy_counters: Mapping | None = None,
     option_sources: Mapping | None = None,
+    air_to_water: Mapping | None = None,
 ) -> dict:
     """Build the (redacted) diagnostics block for a single appliance.
 
@@ -4647,6 +4677,9 @@ def _appliance_block(
     `option_sources` is what the programme-option entities noted on the coordinator
     (`const.PROGRAM_OPTION_SOURCES`) about where each value came from (issue #138),
     trailing and None by default for the same reasons.
+
+    `air_to_water` is what the extra reads of an air-to-water heat pump brought back
+    (`_air_to_water_reads`), read only for that type and trailing for the same reasons.
     """
     appliance = data.get("appliance")
     app_type = data.get("type")
@@ -4690,6 +4723,7 @@ def _appliance_block(
     commands = _command_schema(appliance)
     program_options_matrix = _program_option_matrix(appliance)
     model_attributes = _model_attributes(appliance)
+    appliance_attributes = _appliance_attributes(appliance)
     # Read HERE, above `_redact`, which runs on the last line of this function, and from
     # the SAME local the block prints below rather than from a second read of
     # `appliance.model_attributes`. Two reads would disagree in the one case that matters:
@@ -4768,7 +4802,7 @@ def _appliance_block(
         "model_attributes": model_attributes,
         # What the account's list says of this unit, after what the catalogue says of
         # the model: same kind of row, another source.
-        "appliance_attributes": _appliance_attributes(appliance),
+        "appliance_attributes": appliance_attributes,
         # The two option-vocabulary sections sit here, between `model_attributes` and the
         # reserved `zone_map` slot, because they are model-level catalogue data too -- one
         # is `applianceModel.options`, the other decodes a row of the map directly above --
@@ -4891,6 +4925,12 @@ def _appliance_block(
             else {}
         ),
         "future_capabilities": future,
+        # Last, being the longest and of one type only.
+        **(
+            {"air_to_water": _air_to_water_section(appliance_attributes, air_to_water)}
+            if app_type == APPLIANCE_AW
+            else {}
+        ),
     }
     # Favourites LAST, over the finished and already redacted block: their names are
     # free text the user typed, and they surface in more places than any one section
@@ -6031,6 +6071,33 @@ async def _refresh_command_history(hass: HomeAssistant, entry: ConfigEntry, appl
         _LOGGER.debug("Diagnostics debug: command history re-read failed", exc_info=True)
 
 
+async def _air_to_water_reads(
+    hass: HomeAssistant, entry: ConfigEntry, data: Mapping, seen: set[str]
+) -> dict | None:
+    """The extra reads of an air-to-water heat pump (issue #158), None for other types.
+
+    `seen` holds the MACs already read for this file: the cloud can list an appliance
+    as several zones, which are one unit to it. Never raises: with no client, or with
+    one that fails, the file says the reads did not run.
+    """
+    if data.get("type") != APPLIANCE_AW:
+        return None
+    try:
+        appliance = data.get("appliance")
+        entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+        read = getattr(entry_data.get("client"), "read_air_to_water_sync", None)
+        if appliance is None or not callable(read):
+            return all_not_run("no_session")
+        mac = str(getattr(appliance, "mac_address", "") or "")
+        if mac and mac in seen:
+            return all_not_run("read_for_another_zone")
+        seen.add(mac)
+        return await hass.async_add_executor_job(read, appliance)
+    except Exception as err:  # noqa: BLE001 - a dump must degrade, never raise
+        _LOGGER.debug("Diagnostics debug: AW reads failed: %s", type(err).__name__)
+        return all_not_run("client_error")
+
+
 async def _command_catalog(hass: HomeAssistant, entry: ConfigEntry) -> dict:
     """Read and independently sanitize the native catalog census.
 
@@ -6520,6 +6587,7 @@ async def async_get_config_entry_diagnostics(
     )
 
     appliances: list[dict] = []
+    air_to_water_seen: set[str] = set()
     for appliance_id, data in coord_data.items():
         if isinstance(data, Mapping):
             await _refresh_command_history(hass, entry, data.get("appliance"))
@@ -6531,6 +6599,9 @@ async def async_get_config_entry_diagnostics(
                     now=now,
                     energy_counters=_energy_store(coordinator, appliance_id),
                     option_sources=_option_sources_store(coordinator, appliance_id),
+                    air_to_water=await _air_to_water_reads(
+                        hass, entry, data, air_to_water_seen
+                    ),
                 )
             )
 
@@ -6695,5 +6766,6 @@ async def async_get_device_diagnostics(
             now=now,
             energy_counters=_energy_store(coordinator, appliance_id),
             option_sources=_option_sources_store(coordinator, appliance_id),
+            air_to_water=await _air_to_water_reads(hass, entry, data, set()),
         ),
     }

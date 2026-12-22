@@ -33,6 +33,7 @@ from typing import Any
 from urllib.parse import quote
 
 from . import device as _device
+from .air_to_water_reads import read_air_to_water
 from .cellar import json_shape, wine_list_summary
 from .command_catalog import (
     CommandCatalogFetch,
@@ -807,6 +808,13 @@ class HonApi:
                 f"{API_URL}/cellar/v1/wines/bottles-count", wines=False
             ),
         }
+
+    async def read_air_to_water(
+        self, appliance: Any, results: dict[str, dict[str, Any]]
+    ) -> None:
+        """The extra reads of an air-to-water heat pump, for a diagnostics file alone
+        (issue #158): `air_to_water_reads` says which and how."""
+        await read_air_to_water(self._connection, appliance, results)
 
     async def _cellar_read(self, url: str, *, wines: bool) -> dict[str, Any]:
         status: int | None = None
