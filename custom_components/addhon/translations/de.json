@@ -1528,7 +1528,7 @@
       "message": "Boost kann nicht starten: Das Wasser hat die eingestellte Temperatur bereits erreicht."
     },
     "hpwh_fahrenheit_unit": {
-      "message": "Die Temperatur wurde nicht gesendet: Der Warmwasserbereiter ist auf Fahrenheit eingestellt, was noch nicht unterstützt wird. Stellen Sie am Bedienfeld Celsius ein oder verwenden Sie die hOn-App."
+      "message": "Die Temperatur wurde nicht gesendet: Der Warmwasserbereiter ist auf Fahrenheit eingestellt, was noch nicht unterstützt wird. Stelle am Bedienfeld Celsius ein oder verwende die hOn-App."
     },
     "hpwh_set_temperature_operation_mode": {
       "message": "Lege zuerst den Modus mit set_operation_mode fest, dann die Temperatur."

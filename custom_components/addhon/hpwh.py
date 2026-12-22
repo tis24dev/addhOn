@@ -464,7 +464,9 @@ def heat_pump_state(
     if series in _OTHER_SERIES and mode not in (_AUTO, _ELEC):
         return None
     if series in _WEEK_SCHEDULE_SERIES and mode == _ECO:
-        # Off comes first in the app; no window of theirs can make it "scheduled".
+        # Off comes first in the app. No window is read here to make it "scheduled",
+        # on the hypothesis that these models publish no `opp1EcoDays`, so there is
+        # none to read: no dump has shown it.
         return None if code(get("onOffStatus")) == "1" else HPWH_STATE_OFF
     window = schedule_window(get, now, series)
     # `getActiveValue` (decomp.txt:2328360-2328510), called with vacation = inactive.

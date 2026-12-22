@@ -117,7 +117,8 @@ def _utc_now() -> str:
 # rebuild path, so the in-place re-subscribe loops forever and NEVER refreshes the AWS
 # token / tears down the dead client (only _start() does that). Hitting the cap routes
 # to a full rebuild PROMPTLY -- skipping the _RECONNECT_AFTER_FAILED_TICKS grace wait,
-# since this connection is already known dead. Reset to 0 on ANY successful subscribe.
+# since this connection is already known dead. Reset to 0 on ANY successful subscribe,
+# and after a pass where the broker only refused: it answered, so it is not dead.
 _MAX_RESUBSCRIBE_FAILURES = 3
 
 # MQTT 5 CONNACK reason codes that refuse the credentials themselves: 0x86 Bad User
@@ -1008,7 +1009,7 @@ class NativeMqttClient:
         # callback) would otherwise loop the in-place re-subscribe forever and never
         # refresh the AWS token via _start(). After _MAX_RESUBSCRIBE_FAILURES we escalate
         # to a full rebuild. Reset to 0 on ANY subscribe progress (a non-empty set after
-        # the pass) or a rebuild. NOTE the change vs the binary-flag design: this counts
+        # the pass), on a pass of refusals alone, or on a rebuild. NOTE the change vs the binary-flag design: this counts
         # ONLY a blackout, NOT a partial miss -- one chronically broken appliance topic
         # (transport alive, other topics subscribed) is appliance-specific and must NOT
         # escalate to a rebuild that would drop the healthy subscriptions too (H1).
@@ -1021,8 +1022,9 @@ class NativeMqttClient:
             # looping with an additive backoff (capped, reset on recovery).
             try:
                 await asyncio.sleep(_WATCHDOG_INTERVAL + backoff)
-                # Healthy ONLY when the transport is connected AND every target topic is
-                # in the subscribed set (no missing topics). Checking _connection alone
+                # Healthy ONLY when the transport is connected AND no topic is missing:
+                # each target is subscribed, or was given up on after its refusals
+                # (`_missing_topics`). Checking _connection alone
                 # treated a connected-but-unsubscribed client as healthy and stopped
                 # rebuilding (the original bug), so realtime pushes died silently until
                 # the next full disconnect.
