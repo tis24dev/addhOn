@@ -1396,12 +1396,15 @@
       "fan_direction_vertical": {
         "name": "Direção vertical do ar",
         "state": {
+          "ceiling": "Teto",
           "position_2": "Posição 2",
+          "carpet": "Piso",
           "position_4": "Posição 4",
-          "position_5": "Posição 5",
+          "position_5": "Boost",
           "position_6": "Posição 6",
           "position_7": "Posição 7",
-          "swing": "Oscilação"
+          "swing": "Oscilação",
+          "surround": "Envolvente"
         }
       },
       "fan_direction_horizontal": {

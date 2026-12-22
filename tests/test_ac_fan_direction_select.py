@@ -110,6 +110,37 @@ class AcFanDirectionSelectTest(unittest.IsolatedAsyncioTestCase):
             v._attr_options,
         )
 
+    async def test_smart_air_flow_positions_have_their_own_keys(self) -> None:
+        # App 2.33.5 names 1, 3, 5 and 9 (ceiling, carpet, boost, surround). 5 keeps
+        # its key: only the text shown changes.
+        added, settings, _ = await self._setup(
+            {
+                "windDirectionVertical": DirParam(
+                    "1", values=["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+                )
+            }
+        )
+        v = self._by_key(added, "fan_direction_vertical")
+        self.assertEqual(
+            ["ceiling", "position_2", "carpet", "position_4", "position_5",
+             "position_6", "position_7", "swing", "surround"],
+            v._attr_options,
+        )
+        for option, raw in (("ceiling", "1"), ("carpet", "3"), ("surround", "9")):
+            with self.subTest(option=option):
+                await v.async_select_option(option)
+                self.assertEqual(raw, settings.sent["windDirectionVertical"])
+
+    def test_position_5_reads_boost_in_every_language(self) -> None:
+        base = REPO_ROOT / "custom_components" / "addhon"
+        for path in (base / "strings.json", *sorted((base / "translations").glob("*.json"))):
+            with self.subTest(path=path.name):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                state = data["entity"]["select"]["fan_direction_vertical"]["state"]
+                self.assertEqual("Boost", state["position_5"])
+                for key in ("ceiling", "carpet", "surround"):
+                    self.assertTrue(state.get(key), key)
+
     async def test_vertical_per_model_no_7(self) -> None:
         added, _, _ = await self._setup(
             {"windDirectionVertical": DirParam("5", values=V_NO_7)}
@@ -333,7 +364,8 @@ class AcFanDirectionI18nTest(unittest.TestCase):
 
     def test_each_axis_has_one_swing_key(self) -> None:
         # The two axes are symmetric: each carries exactly one "swing" key (vertical value
-        # 8, horizontal value 7) plus fixed "position_N" keys; no "fixed" key on either.
+        # 8, horizontal value 7) plus fixed "position_N" keys, and on the vertical axis the
+        # named Smart Air Flow positions; no "fixed" key on either.
         # Holds in both languages.
         for lang in ("en", "it"):
             sel = self._select(lang)
@@ -344,8 +376,11 @@ class AcFanDirectionI18nTest(unittest.TestCase):
             self.assertNotIn("fixed", v_state)
             self.assertNotIn("fixed", h_state)
             self.assertTrue(
-                all(k == "swing" or k.startswith("position_") for k in v_state),
-                f"{lang}: vertical keys must be swing or position_N",
+                all(
+                    k in ("swing", "ceiling", "carpet", "surround") or k.startswith("position_")
+                    for k in v_state
+                ),
+                f"{lang}: vertical keys must be swing, a named position or position_N",
             )
             self.assertTrue(
                 all(k == "swing" or k.startswith("position_") for k in h_state),

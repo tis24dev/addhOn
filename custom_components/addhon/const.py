@@ -331,7 +331,11 @@ AC_PROGRAM_SIMPLE_START = "iot_simple_start"
 # value. The app's own label fns (verified against the decompiled control flow):
 #   VERTICAL  (getVerticalFanDirectionLabel, decomp.txt:2533064-2533104):
 #       8         -> VERTICAL_SWING ; 2,4,5,6,7 -> VERTICAL_FIXED (angles)
-#       1,3       -> HEALTH_AIR_FLOW (not in the setter enum on any observed model)
+#       1,3       -> HEALTH_AIR_FLOW (in the setter enum of the AS35SBBHRA-MB,
+#                    AS50SDBHRA-MB and AS25SBBHRA-MB, enum 1-8, issue #147 dumps)
+# App 2.33.5 names four vertical positions, "Smart Air Flow" (apk3 decomp.txt:1025686-
+# 1025716): 1 ceiling, 3 carpet, 5 boost, 9 surround (9 is in no dump yet). 5 keeps the
+# key "position_5", which automations use; only its translated text says Boost.
 #   HORIZONTAL (getHorizontalFanDirectionLabel, decomp.txt:2532971-2532976):
 #       7         -> HORIZONTAL_SWING ; any other (0,3,4,5,6) -> HORIZONTAL_FIXED
 # So the single swing value is 8 on the vertical axis and 7 on the horizontal axis; every
@@ -351,12 +355,15 @@ AC_PROGRAM_SIMPLE_START = "iot_simple_start"
 # SEPARATE translation_keys so the overlapping numbers 4/5/6/7 -- and each axis' own "swing"
 # key -- live in disjoint state blocks and never collide.
 FAN_DIR_V_LABELS = {
+    "1": "ceiling",
     "2": "position_2",
+    "3": "carpet",
     "4": "position_4",
     "5": "position_5",
     "6": "position_6",
     "7": "position_7",
     "8": "swing",
+    "9": "surround",
 }
 FAN_DIR_H_LABELS = {
     "0": "position_0",

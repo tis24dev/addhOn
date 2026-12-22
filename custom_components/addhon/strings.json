@@ -1396,12 +1396,15 @@
       "fan_direction_vertical": {
         "name": "Vertical fan direction",
         "state": {
+          "ceiling": "Ceiling",
           "position_2": "Position 2",
+          "carpet": "Carpet",
           "position_4": "Position 4",
-          "position_5": "Position 5",
+          "position_5": "Boost",
           "position_6": "Position 6",
           "position_7": "Position 7",
-          "swing": "Swing"
+          "swing": "Swing",
+          "surround": "Surround"
         }
       },
       "fan_direction_horizontal": {

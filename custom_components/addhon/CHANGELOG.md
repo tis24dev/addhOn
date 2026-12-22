@@ -11,6 +11,11 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Vertical louvre positions have names** (hOn app 2.33.5): on air conditioners
+  that offer them, the bare options "1" and "3" are now "Ceiling" and "Carpet", 9 is
+  "Surround" and "Position 5" reads "Boost". An automation or a scene that selects "1"
+  or "3", or waits for one of them, has to use the new option (`ceiling`, `carpet`).
+  `position_5` keeps its name in automations.
 - **Cycle phases follow app 2.33.5**: a tumble dryer in phase 14 or 15 now reads
   "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
   sees those two. A washer or washer-dryer in phase 29 now reads "Rotation
