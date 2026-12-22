@@ -448,6 +448,7 @@ WASHING_PHASE_MAP = {
     "16": "washing",
     "20": "rotation_start",
     "24": "refresh",
+    "29": "rotation_start",
 }
 # Washers and washer-dryers on the HQD platform (#112). The app reads a table of its own
 # there, `prPhaseToWashingPhaseSuperDrum` (apk2 decomp.txt:1003829-1003905, chosen by
@@ -480,6 +481,8 @@ WASHING_PHASE_MAP_HQD = {
     "25": "washing",
     "26": "heating",
     "27": "washing",
+    "29": "rotation_start",
+    "30": "weighing",
 }
 TUMBLE_DRYER_PHASE_MAP = {
     "0": "ready",
@@ -487,8 +490,8 @@ TUMBLE_DRYER_PHASE_MAP = {
     "2": "drying",
     "3": "cooling",
     "13": "cooling",
-    "14": "heating",
-    "15": "heating",
+    "14": "drying",
+    "15": "drying",
     "16": "cooling",
     "18": "rotation",
     "19": "drying",

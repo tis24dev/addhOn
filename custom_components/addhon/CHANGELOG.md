@@ -11,6 +11,10 @@ the notes were generated automatically carry a link to their diff instead of a s
 
 **Changes**
 
+- **Cycle phases follow app 2.33.5**: a tumble dryer in phase 14 or 15 now reads
+  "Drying" instead of "Heating", so an automation that waits for "Heating" no longer
+  sees those two. A washer or washer-dryer in phase 29 now reads "Rotation
+  start", and an HQD model in phase 30 reads "Weighing", instead of unknown.
 - **Air-to-water heat pumps (type AW) have read-only sensors** (#158): the water and
   target temperature of zone 1 and of the domestic hot water, the outdoor temperature,
   the selected mode, what the unit is doing and its error code, plus whether it is on
