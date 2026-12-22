@@ -567,7 +567,7 @@ class MaskTest(unittest.TestCase):
                 "command": {
                     "machMode": "8",
                     "tempSelZ1": "45",
-                    "note": {"type": "str", "len": 6},
+                    "***": {"type": "str", "len": 6},
                 },
             },
             {name: value for name, value in row.items() if name not in ("PK", "SK")},
@@ -588,7 +588,92 @@ class MaskTest(unittest.TestCase):
             zone["rooms"],
         )
         # Under a key nobody listed, even a listed name shows no value.
-        self.assertEqual({"type": "str", "len": 9}, zone["owner"]["id"])
+        self.assertEqual({"type": "str", "len": 9}, zone["***"]["id"])
+
+    def test_a_container_keyed_by_a_typed_name_hides_it(self) -> None:
+        room = {"id": 3, "type": "4"}
+        zones = {
+            "payload": {
+                "data": {
+                    "zone1": {"id": 1, "rooms": {"SalottoAnna": room, "Bagno": room}},
+                    "Cucina": {"id": 2},
+                    "zones": {"Mansarda": 1},
+                }
+            }
+        }
+        masked = {"id": {"type": "int", "len": 1}, "type": {"type": "str", "len": 1}}
+        self.assertEqual(
+            {
+                "zone1": {"id": 1, "rooms": {"***": masked, "*** 2": masked}},
+                "***": {"id": {"type": "int", "len": 1}},
+                "zones": {"***": {"type": "int", "len": 1}},
+            },
+            forms.reduced(zones, forms.ZONE_KEYS)["payload"]["data"],
+        )
+        schedule = forms.reduced(
+            {"scheduling": {"Inverno": {"active": True, "Anna": 1}}}, forms.SCHEDULE_KEYS
+        )
+        self.assertEqual(
+            {"***": {"active": {"type": "bool"}, "***": {"type": "int", "len": 1}}},
+            schedule["scheduling"],
+        )
+
+    def test_a_name_that_is_no_field_name_is_hidden_in_every_answer(self) -> None:
+        numbers = {"H": [1]}
+        body = {"payload": {"stats": {"Mia Casa": numbers, "room12345": numbers,
+                                      "newSeries": numbers}}}
+        row = _read(_Session(statistics=(200, body)))["statistics"]
+        self.assertEqual({"***", "*** 2", "newSeries"}, set(row["data"]["stats"]))
+        body = {"currentError": [{"errorCode": "E7", "Anna Rossi": 1}]}
+        row = _read(_Session(error_log=(200, body)))["error_log"]
+        self.assertEqual({"errorCode", "***"}, set(row["data"]["currentError"][0]))
+
+    def test_an_id_shows_only_as_a_short_number_or_a_zone(self) -> None:
+        for name in ("id", "zoneId", "roomId", "idZone"):
+            for value, shown in (
+                (1, True), ("16", True), ("zone1", True), (None, True), ("", True),
+                ("0011q00000xXxXxXAA", False), ("Cucina", False), (1234567, False),
+                (True, False), ("zoneAnna", False), ("12345", False),
+            ):
+                with self.subTest(name=name, value=value):
+                    out = forms.reduced({"data": {name: value}}, forms.ZONE_KEYS)
+                    self.assertEqual(shown, out["data"][name] == value)
+        rows = {"scheduling": [{"thermostatList": [1, "2", "SalottoAnna"]}]}
+        self.assertEqual(
+            [1, "2", {"type": "str", "len": 11}],
+            forms.reduced(rows, forms.SCHEDULE_KEYS)["scheduling"][0]["thermostatList"],
+        )
+
+    def test_a_zone_type_shows_only_as_a_number_or_a_key_of_the_app(self) -> None:
+        for value, shown in (("4", True), (2, True), ("ATW.ROOMS.CATEGORY.X", True),
+                             ("Cucina", False), ("0011q00000xXxXxXAA", False)):
+            with self.subTest(value=value):
+                out = forms.reduced({"data": {"type": value}}, forms.ZONE_KEYS)
+                self.assertEqual(shown, out["data"]["type"] == value)
+
+    def test_an_error_shows_a_short_code_and_a_translation_key(self) -> None:
+        cases = (
+            ("errorCode", "E7", True), ("errorCode", "00", True), ("errorCode", 12, True),
+            ("errorCode", "0011q00000xXxXxXAA", False), ("errorCode", "E 7", False),
+            ("title", "ATW.ERRORS.E7", True), ("title", "Anna Rossi", False),
+            ("title", "Anna", False), ("titleKey", "ROBOT_CMD&CTRL.ERRORS.E1", True),
+            ("titleKey", "0011q00000xXxXxXAA", False), ("title", "", True),
+        )
+        for name, value, shown in cases:
+            with self.subTest(name=name, value=value):
+                body = {"currentError": [{name: value}]}
+                row = _read(_Session(error_log=(200, body)))["error_log"]
+                self.assertEqual(shown, row["data"]["currentError"][0][name] == value)
+
+    def test_eight_levels_are_walked_and_the_ninth_is_not(self) -> None:
+        nested: object = {"id": 1}
+        for _level in range(8):
+            nested = {"data": nested}
+        out = forms.reduced(nested, forms.ZONE_KEYS)
+        for _level in range(8):
+            self.assertEqual({"data"}, set(out))
+            out = out["data"]
+        self.assertEqual({"type": "object", "len": 1}, out)
 
     def test_only_the_apps_own_keys_pass_as_a_name(self) -> None:
         keys = forms.ZONE_KEYS
@@ -825,11 +910,13 @@ class RawFormTest(unittest.TestCase):
         app = _aw.appliance(info=INFO)
         catalog = copy.deepcopy(_aw.FIXTURE["commands"])
         catalog["applianceModel"] = {"code": "SECRET-code", "id": 16600}
+        catalog["userId"] = "SECRET-user"
         client = _DumpClient(_read(_Session()), catalog=catalog)
         block = _dump(client, _aw.snapshot(app))[0]
         section = block["air_to_water"]["raw_command_catalog"]
         self.assertEqual("available", section["state"])
         self.assertEqual({"code": "***", "id": 16600}, section["catalog"].pop("applianceModel"))
+        self.assertEqual({"type": "str", "len": 11}, section["catalog"].pop("userId"))
         self.assertEqual(_aw.FIXTURE["commands"], section["catalog"])
         self.assertNotIn(MAC, json.dumps(block))
 
@@ -871,6 +958,12 @@ class RawFormTest(unittest.TestCase):
             {"tempZ1": "26,5", "machMode": "02", "tempDhw": "38.50"},
             self._raw({"tempZ1": "26,5", "machMode": "02", "tempDhw": "38.50",
                        "tempOutdoor": "-6.0", "workingMode": "2", "endTimeEcoMode": "07:00"}),
+        )
+
+    def test_a_mac_in_a_raw_value_is_hidden(self) -> None:
+        self.assertEqual(
+            {"sgType": "***", "errors": "00"},
+            self._raw({"sgType": "001122334455", "errors": "00"}),
         )
 
     def test_a_null_shows_as_a_null(self) -> None:

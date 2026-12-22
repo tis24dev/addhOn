@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..dump_mask import (
     AW_SETUP_ATTRIBUTES,
+    HIDDEN,
     attribute_block,
     clear,
     masked,
@@ -70,16 +71,33 @@ class _Keys:
     """The keys of one answer whose value is shown, containers included.
 
     A key outside `shown` gives the type and length of its value, and so does all that
-    is under it. `named` are texts the user wrote: shown only when they are one of the
-    app's own translation keys.
+    is under it. `named` are texts the user wrote, or a place: shown only when they are
+    one of the app's own translation keys. `forms` holds, for a key of `shown`, the only
+    form its value is shown in.
+
+    Under a container of `keyed`, which could be keyed by what the user typed, a name
+    outside `shown` and `named` is hidden, however much it looks like a field.
     """
 
     shown: re.Pattern[str]
     named: frozenset[str] = frozenset()
+    forms: Mapping[str, re.Pattern[str]] = field(default_factory=dict)
+    keyed: frozenset[str] = frozenset()
+
+    def knows(self, name: Any) -> bool:
+        return isinstance(name, str) and (
+            name in self.named or self.shown.fullmatch(name) is not None
+        )
 
 
 # The names the app gives a zone or a room before the user does (`ATW.ZONES.NAME_...`).
 _APP_TEXT_KEY = re.compile(r"ATW(?:\.[A-Z0-9_]+)+")
+# Any translation key: `ATW.ERRORS.E7`, `ROBOT_CMD&CTRL.DASHBOARD.HISTORY`.
+_TEXT_KEY = re.compile(r"[A-Z0-9_&]+(?:\.[A-Z0-9_&]+)+")
+_ERROR_CODE = re.compile(r"[0-9A-Za-z]{1,6}")
+_ID = re.compile(r"[0-9]{1,4}|zone[0-9]{0,2}")
+# `ZoneType` is a digit (@1069871-1069880); a room's type can be a text key.
+_TYPE = re.compile(r"[0-9]{1,4}|" + _APP_TEXT_KEY.pattern)
 
 _STATISTICS_KEYS = _Keys(
     # `stats.<series>.{H,D,M,Y}`; the app names seven series (@2305140-2305160).
@@ -87,13 +105,15 @@ _STATISTICS_KEYS = _Keys(
 )
 _ERROR_KEYS = _Keys(
     # @1068445-1068455, @2666274-2666420, @4515600-4515640.
-    re.compile(r"currentError|errorLogs|records|errorCode|title|titleKey|createdAt")
+    re.compile(r"currentError|errorLogs|records|errorCode|title|titleKey|createdAt"),
+    forms={"errorCode": _ERROR_CODE, "title": _TEXT_KEY, "titleKey": _TEXT_KEY},
 )
 # The parameters a programmed command can carry (@4622800-4623150 and the AW writes).
 _COMMAND_KEYS = (
     r"machMode|onOffStatus|tempSel(?:Dhw|Pool|Z[0-9]|TempCon[0-9]{1,2})"
     r"|(?:onOffStatus|mode|fanSpeed)TempCon[0-9]{1,2}"
 )
+_KEYED = frozenset({"scheduling", "data", "zones", "rooms"})
 SCHEDULE_KEYS = _Keys(
     # @4518280-4518362, @4622800-4622930. `timezone` is a position and stays out.
     re.compile(
@@ -101,7 +121,9 @@ SCHEDULE_KEYS = _Keys(
         r"|temperature|weekType|days|day|thermostatList|intensity|zone[0-9]|zoneId"
         r"|roomId|command|createdAt|updatedAt|" + _COMMAND_KEYS
     ),
-    frozenset({"name", "zoneName", "roomName"}),
+    frozenset({"name", "zoneName", "roomName", "timezone", "PK", "SK"}),
+    {"zoneId": _ID, "roomId": _ID, "thermostatList": _ID},
+    _KEYED,
 )
 ZONE_KEYS = _Keys(
     # @2057069-2057109, @1066080-1066290, @2668860-2669160.
@@ -110,49 +132,68 @@ ZONE_KEYS = _Keys(
         r"|zoneType"
     ),
     frozenset({"name", "zoneName", "roomName", "category"}),
+    {
+        **dict.fromkeys(("id", "zoneId", "roomId", "idZone"), _ID),
+        **dict.fromkeys(("type", "zoneType"), _TYPE),
+    },
+    _KEYED,
 )
 
 _MAX_ITEMS = 60
 _MAX_DEPTH = 8
 
 
-def reduced(value: Any, keys: _Keys, *, shown: bool = True, depth: int = 0) -> Any:
-    """`value` with every name kept and only the values `keys` allows."""
+def reduced(
+    value: Any,
+    keys: _Keys,
+    *,
+    shown: bool = True,
+    form: re.Pattern[str] | None = None,
+    keyed: bool = False,
+    depth: int = 0,
+) -> Any:
+    """`value` with the names and the values `keys` allows.
+
+    `shown`, `form` and `keyed` are what the container above says of this value.
+    """
+    if isinstance(value, (Mapping, list, tuple)) and depth >= _MAX_DEPTH:
+        return shape(value)
     if isinstance(value, Mapping):
-        if depth >= _MAX_DEPTH:
-            return shape(value)
+
+        def _item(name: Any, item: Any) -> Any:
+            known = shown and keys.knows(name)
+            return reduced(
+                item,
+                keys,
+                shown=known and (name not in keys.named or isinstance(item, str)),
+                form=_APP_TEXT_KEY if name in keys.named else keys.forms.get(name),
+                keyed=keyed or name in keys.keyed,
+                depth=depth + 1,
+            )
+
         items = list(value.items())
         out = masked(
             items[:_MAX_ITEMS],
-            lambda name, item: _reduce_item(name, item, keys, shown, depth),
-            safe_name,
+            _item,
+            lambda name: HIDDEN if keyed and not keys.knows(name) else safe_name(name),
         )
         if len(items) > _MAX_ITEMS:
             out["omitted_keys"] = len(items) - _MAX_ITEMS
         return out
     if isinstance(value, (list, tuple)):
-        if depth >= _MAX_DEPTH:
-            return shape(value)
         if not value:
             return []
+        below = {"form": form, "keyed": keyed, "depth": depth + 1}
         if not shown:
             # The form of one item is enough where no value is shown.
-            first = reduced(value[0], keys, shown=False, depth=depth + 1)
-            return {**shape(value), "first": first}
-        rows = [reduced(item, keys, depth=depth + 1) for item in value[:_MAX_ITEMS]]
+            return {**shape(value), "first": reduced(value[0], keys, shown=False, **below)}
+        rows = [reduced(item, keys, **below) for item in value[:_MAX_ITEMS]]
         if len(value) > _MAX_ITEMS:
             rows.append({"omitted_items": len(value) - _MAX_ITEMS})
         return rows
+    if form is not None and (isinstance(value, bool) or not form.fullmatch(str(value))):
+        return shape(value)
     return clear(value) if shown else shape(value)
-
-
-def _reduce_item(name: Any, value: Any, keys: _Keys, shown: bool, depth: int) -> Any:
-    if name in keys.named:
-        if shown and isinstance(value, str) and _APP_TEXT_KEY.fullmatch(value):
-            return clear(value)
-        return reduced(value, keys, shown=False, depth=depth + 1)
-    allowed = shown and isinstance(name, str) and keys.shown.fullmatch(name) is not None
-    return reduced(value, keys, shown=allowed, depth=depth + 1)
 
 
 def _found(node: Any) -> Any:

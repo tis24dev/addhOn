@@ -123,7 +123,8 @@ from .const import (
     PROGRAM_PARAM_NAMES,
 )
 from .debug_utils import _MAC_RE, redact_id
-from .dump_mask import attribute_block
+from .dump_mask import attribute_block, clear
+from .dump_mask import catalog as shown_catalog
 from .hon_commands import SETTINGS_COMMANDS, param_range, param_values
 from .hpwh import (
     HPWH_DATE,
@@ -1017,7 +1018,7 @@ def _raw_shadow_values(attributes: Mapping) -> dict:
         if isinstance(value, HonAttribute)
     }
     return {
-        name: text
+        name: clear(text)
         for name, text in raw.items()
         if str(text) != str(_jsonable(attributes[name]))
     }
@@ -6142,7 +6143,7 @@ async def _air_to_water_extra(
     if (reads := await _ask("read_air_to_water_sync")) is not None:
         extra["reads"] = reads
     if (catalog := await _ask("command_catalog_payload")) is not None:
-        extra["catalog"] = {"state": "available", "catalog": catalog}
+        extra["catalog"] = {"state": "available", "catalog": shown_catalog(catalog)}
     return extra
 
 

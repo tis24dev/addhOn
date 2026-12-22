@@ -9,7 +9,12 @@ among them in the hOn app's own sample appliances. So the rule here is the oppos
 one, a list of the keys whose VALUE may be shown. Every other key keeps its name and
 gives the type and the length of its value. Null and "" carry nothing and stay.
 
-A name can be a value too: one shaped like a MAC address, separators or not, is hidden.
+A name can be a value too: one shaped like a MAC address, separators or not, or holding
+an "@" is hidden.
+
+`catalog` is the exception that goes the other way round: a command catalog is the
+vendor's, hundreds of known names, so there the names that identify somebody are the
+ones left out.
 
 Pure module: no Home Assistant and no aiohttp import, so the transport can use it.
 """
@@ -18,6 +23,8 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
+
+from .debug_utils import _is_identity_key
 
 HIDDEN = "***"
 
@@ -47,11 +54,12 @@ CLEAR_ATTRIBUTES = frozenset(
 # A MAC in a key name: any run of twelve hex digits, whatever separates the pairs.
 _MAC_NAME_RE = re.compile(r"[0-9A-Fa-f]{2}(?:[\s:._-]?[0-9A-Fa-f]{2}){5}")
 # A MAC in a value shown in clear. Tighter, because dates and versions are shown: one
-# separator throughout, three groups of four, or an unbroken run (twelve digits, or
-# twelve and more hex digits with a letter among them).
+# separator throughout, three groups of four, two of six, or an unbroken run (twelve
+# digits, or twelve and more hex digits with a letter among them).
 _MAC_VALUE_RE = re.compile(
     r"[0-9A-Fa-f]{2}([\s:._-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}"
     r"|(?<![0-9A-Za-z])[0-9A-Fa-f]{4}([:.-])[0-9A-Fa-f]{4}\2[0-9A-Fa-f]{4}(?![0-9A-Za-z])"
+    r"|(?<![0-9A-Za-z])[0-9A-Fa-f]{6}[\s:._-][0-9A-Fa-f]{6}(?![0-9A-Za-z])"
     r"|(?=[0-9]*[A-Fa-f])[0-9A-Fa-f]{12,}"
     r"|(?<![0-9])[0-9]{12}(?![0-9])"
 )
@@ -81,8 +89,11 @@ def shape(value: Any) -> Any:
 
 def clear(value: Any) -> Any:
     """A scalar in clear, its MAC addresses hidden; anything else as its `shape`."""
-    if value is None or isinstance(value, (bool, int, float)):
+    if value is None or isinstance(value, bool):
         return value
+    if isinstance(value, (int, float)):
+        # A MAC of digits alone can arrive as a number.
+        return HIDDEN if _MAC_VALUE_RE.search(str(value)) else value
     if isinstance(value, str) and len(value) <= _CLEAR_MAX_CHARS and "@" not in value:
         return _MAC_VALUE_RE.sub(HIDDEN, value)
     return shape(value)
@@ -91,14 +102,16 @@ def clear(value: Any) -> Any:
 def visible_name(name: Any) -> str:
     """A key name as the dump may print it."""
     text = str(name)
-    return HIDDEN if _MAC_NAME_RE.search(text) else text
+    return HIDDEN if "@" in text or _MAC_NAME_RE.search(text) else text
 
 
 def safe_name(name: Any) -> str:
     """A key name of a cloud answer, hidden unless it reads like a field name.
 
-    Stricter than `visible_name`: an answer can be keyed by an id or by a name somebody
-    typed, which the attributes of an appliance are not.
+    Stricter than `visible_name`: it also hides an id, a long number and any name with
+    a space or a sign in it. It cannot tell a single word somebody typed ("Kitchen")
+    from a field: where a container may be keyed by such names, the caller has to go by
+    a list of the known ones (`air_to_water_forms`).
     """
     text = visible_name(name)
     if _FIELD_NAME_RE.fullmatch(text) and not _LONG_NUMBER_RE.search(text):
@@ -167,3 +180,92 @@ def attribute_block(container: Any) -> dict[str, Any]:
             ),
         ),
     }
+
+
+# --- A command catalog ---------------------------------------------------------------
+
+# What the catalog of a type is made of; anything beside these is not a command.
+_CATALOG_SECTIONS = frozenset(
+    {
+        "settings",
+        "startProgram",
+        "stopProgram",
+        "applianceModel",
+        "options",
+        "dictionaryId",
+    }
+)
+# Names that say who or where, beyond the ones the logs mask (`_is_identity_key`): the
+# first anywhere in the name, the second only as a word of it (`platform` is not `lat`).
+_IDENTIFYING_PARTS = (
+    "userid", "owner", "account", "email", "latitude", "longitude", "cognito",
+    "authinfo",
+)
+_IDENTIFYING_WORDS = frozenset(
+    {
+        "user", "person", "contact", "mail", "phone", "auth", "identity", "lat", "lng",
+        "lon", "gps", "geo", "coordinates", "address", "city", "country", "postal",
+        "zip", "ssid", "bssid", "wifi", "ip",
+    }
+)
+_WORD_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
+# A token or an account id under a name that does not give it away: fifteen and more
+# letters and digits in a row, of both kinds.
+_OPAQUE_RE = re.compile(
+    r"(?<![0-9A-Za-z])(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[0-9A-Za-z]{15,}"
+)
+
+
+def identifies(name: Any) -> bool:
+    """Whether a key name says that its value is an account, a secret or a place."""
+    if not isinstance(name, str):
+        return False
+    lowered = name.lower()
+    return (
+        _is_identity_key(name)
+        or any(part in lowered for part in _IDENTIFYING_PARTS)
+        or any(word.lower() in _IDENTIFYING_WORDS for word in _WORD_RE.findall(name))
+    )
+
+
+def catalog(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """A command catalog as the cloud sent it, less what could identify somebody.
+
+    What lies outside the known sections gives type and length. Inside them so does
+    whatever sits under a name that `identifies`, or is the `parValue` of such a
+    `parName`; the texts lose their MAC addresses.
+    """
+    return masked(
+        payload.items(),
+        lambda name, value: (
+            _catalog_value(value) if name in _CATALOG_SECTIONS else shape(value)
+        ),
+    )
+
+
+def _catalog_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        named = identifies(value.get("parName"))
+        return masked(
+            value.items(),
+            lambda name, item: (
+                shape(item)
+                if identifies(name) or (named and name == "parValue")
+                else _catalog_value(item)
+            ),
+            _catalog_name,
+        )
+    if isinstance(value, (list, tuple)):
+        return [_catalog_value(item) for item in value]
+    if isinstance(value, str) and "@" not in value and not _OPAQUE_RE.search(value):
+        # Not `clear`: the descriptions of the commands are longer than it allows.
+        return _MAC_VALUE_RE.sub(HIDDEN, value)
+    return shape(value) if isinstance(value, str) else clear(value)
+
+
+def _catalog_name(name: Any) -> str:
+    """`visible_name`, but a rule names its target with a leading "@"."""
+    text = str(name)
+    lead = "@" if text.startswith("@") else ""
+    shown = visible_name(text[len(lead):])
+    return shown if shown == HIDDEN else lead + shown

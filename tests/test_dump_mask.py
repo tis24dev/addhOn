@@ -169,11 +169,25 @@ class NamesTest(unittest.TestCase):
         )
 
 
+    def test_a_name_holding_an_address_is_hidden(self) -> None:
+        for name in ("anna@example.invalid", "@anna", "id@7"):
+            with self.subTest(name=name):
+                self.assertEqual("***", dump_mask.visible_name(name))
+
+    def test_a_field_name_is_told_from_an_id(self) -> None:
+        for name in ("errorCode", "zone1", "D", "tempSelTempCon16"):
+            self.assertEqual(name, dump_mask.safe_name(name))
+        for name in ("Mia Casa", "eu-west-1", "room12345", "x" * 41, "1abc"):
+            with self.subTest(name=name):
+                self.assertEqual("***", dump_mask.safe_name(name))
+
+
 class ValuesTest(unittest.TestCase):
     def test_a_mac_inside_a_value_in_clear_is_hidden(self) -> None:
         for text in (
             "aa-bb-cc-dd-ee-ff", "AA:BB:CC:DD:EE:FF", "aabbccddeeff", "aabb.ccdd.eeff",
-            "aa_bb_cc_dd_ee_ff", "macAABBCCDDEEFF", "010203040506",
+            "aa_bb_cc_dd_ee_ff", "macAABBCCDDEEFF", "010203040506", "aabbcc-ddeeff",
+            "AABBCC:DDEEFF",
         ):
             with self.subTest(text=text):
                 self.assertNotIn(text[-6:], dump_mask.clear(f"v1 {text}"))
@@ -191,11 +205,137 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual({"type": "str", "len": 7}, dump_mask.clear("a@b.com"))
         self.assertEqual({"type": "object", "len": 1}, dump_mask.clear({"a": 1}))
 
+    def test_a_number_of_twelve_digits_is_hidden(self) -> None:
+        self.assertEqual("***", dump_mask.clear(112233445566))
+        self.assertEqual("***", dump_mask.clear(112233445566.0))
+        for number in (0, 26.5, -10, 1796473915989, 11223344556, True):
+            with self.subTest(number=number):
+                self.assertIs(number, dump_mask.clear(number))
+
     def test_null_and_empty_stay(self) -> None:
         self.assertIsNone(dump_mask.shape(None))
         self.assertEqual("", dump_mask.shape(""))
         self.assertEqual({"type": "bool"}, dump_mask.shape(False))
         self.assertEqual({"type": "int", "len": 1}, dump_mask.shape(0))
+
+
+# A catalog that carries, by name or by value, everything the file must not show.
+HOSTILE = {
+    "userId": "SECRET-1",
+    "ownerEmail": "secret@example.invalid",
+    "latitude": 45.1234,
+    "cognitoToken": "SECRET-2",
+    "authInfo": {"cognitoTokenNew": "SECRET-3"},
+    "note": "aabbccddeeff",
+    "aa-bb-cc-dd-ee-ff": 1,
+    "aabbccddeeff": {"x": "SECRET-4"},
+    "applianceModel": {
+        "id": 16600,
+        "code": "SECRET-5",
+        "userId": "SECRET-6",
+        "cognitoToken": "SECRET-7",
+        "latitude": 45.1234,
+        "owner": {"id": "SECRET-8"},
+        "attributes": [
+            {"parName": "series", "parValue": "r290"},
+            {"parName": "userId", "parValue": "SECRET-9"},
+        ],
+    },
+    "settings": {
+        "setParameters": {
+            "description": "see aabbccddeeff",
+            "parameters": {
+                "machMode": {"typology": "fixed", "fixedValue": "2"},
+                "accountId": {"typology": "fixed", "fixedValue": "SECRET-10"},
+                "neutral": {"fixedValue": "0011q00000xXxXxXAA"},
+                "contact": {"fixedValue": "secret@example.invalid"},
+                "aa-bb-cc-dd-ee-ff": {"fixedValue": "aabbcc-ddeeff"},
+                "number": {"fixedValue": 112233445566},
+            },
+        }
+    },
+}
+
+
+class CatalogTest(unittest.TestCase):
+    def test_the_real_catalog_loses_nothing(self) -> None:
+        catalog = {
+            **_aw.FIXTURE["commands"],
+            # What the dump of #158 does not carry, as the cloud sends it for an AW.
+            "applianceModel": {
+                "id": 16600,
+                "name": "ATW-A03N",
+                "applianceTypeId": 27,
+                "applianceTypeName": "AW",
+                "brand": "haier",
+                "connectivity": "wifi|ble",
+                "attributes": [
+                    {
+                        "id": 147251,
+                        "parName": name,
+                        "parValue": value,
+                        "status": 1,
+                        "lastUpdate": "2024-10-07T21:55:56.123Z",
+                    }
+                    for name, value in _aw.FIXTURE["model_attributes"].items()
+                ],
+                "options": {},
+            },
+            "options": {},
+            "dictionaryId": 645,
+        }
+        catalog["settings"] = {
+            **catalog["settings"],
+            "setConfig": {
+                "description": "The message allows to set platform parameters",
+                "parameters": {"httpEndpoint": {"fixedValue": ""}},
+            },
+        }
+        catalog["stopProgram"] = {
+            **catalog["stopProgram"],
+            "description": "The message allows to change parameters values to "
+            "enable/disable specific features ",
+        }
+        self.assertEqual(catalog, dump_mask.catalog(catalog))
+
+    def test_a_hostile_catalog_shows_none_of_it(self) -> None:
+        out = dump_mask.catalog(HOSTILE)
+        text = json.dumps(out)
+        for leak in ("SECRET", "example.invalid", "45.1234", "aabbcc", "ddeeff",
+                     "aa-bb", "0011q", "112233445566"):
+            with self.subTest(leak=leak):
+                self.assertNotIn(leak, text)
+        # And the rest is still there to read.
+        self.assertEqual({"type": "str", "len": 8}, out["userId"])
+        self.assertEqual({"type": "object", "len": 1}, out["authInfo"])
+        self.assertEqual({"type": "str", "len": 12}, out["note"])
+        parameters = out["settings"]["setParameters"]["parameters"]
+        self.assertEqual({"typology": "fixed", "fixedValue": "2"}, parameters["machMode"])
+        self.assertEqual({"type": "object", "len": 2}, parameters["accountId"])
+        self.assertEqual("see ***", out["settings"]["setParameters"]["description"])
+        self.assertEqual(
+            [
+                {"parName": "series", "parValue": "r290"},
+                {"parName": "userId", "parValue": {"type": "str", "len": 8}},
+            ],
+            out["applianceModel"]["attributes"],
+        )
+
+    def test_a_rule_target_keeps_its_name_and_an_address_does_not(self) -> None:
+        out = dump_mask.catalog({"startProgram": {"@allowCoolStatus": 1, "@a@b.it": 2}})
+        self.assertEqual({"@allowCoolStatus": 1, "***": 2}, out["startProgram"])
+
+    def test_names_that_identify_somebody(self) -> None:
+        for name in ("userId", "USERID", "user_id", "ownerRef", "accountId", "eMail",
+                     "lat", "lng", "gpsPosition", "geoHash", "homeAddress", "ssid",
+                     "refreshToken", "personContactId", "nickName", "serialNumber",
+                     "applianceId", "PK", "zipCode", "phoneNumber"):
+            with self.subTest(name=name):
+                self.assertTrue(dump_mask.identifies(name))
+        real = {"machMode", "lastUpdate", "idTempCon1", "applianceModel", "parName",
+                "applianceTypeId", "dictionaryId", "highOutdoorTempCurve1", "platform",
+                "connectivity", "description", "mandatory", "status"}
+        self.assertEqual(set(), {name for name in real if dump_mask.identifies(name)})
 
 
 if __name__ == "__main__":
