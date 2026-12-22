@@ -92,8 +92,11 @@ class _Keys:
         )
 
 
-# The names the app gives a zone or a room before the user does (`ATW.ZONES.NAME_...`).
-_APP_TEXT_KEY = re.compile(r"ATW(?:\.[A-Z0-9_]+)+")
+# The names the app gives a zone or a room before the user does: its placeholders and the
+# room categories. Not any `ATW.` text, which a user could have typed as well.
+_APP_TEXT_KEY = re.compile(
+    r"ATW\.(?:ZONES|ROOMS)\.[A-Z]+_PLACEHOLDER|ATW\.ROOMS\.CATEGORY\.[A-Z0-9_]+"
+)
 # Any translation key: `ATW.ERRORS.E7`, `ROBOT_CMD&CTRL.DASHBOARD.HISTORY`.
 _TEXT_KEY = re.compile(r"[A-Z0-9_&]+(?:\.[A-Z0-9_&]+)+")
 _MOMENT = re.compile(

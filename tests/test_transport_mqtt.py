@@ -2323,6 +2323,16 @@ class SubscribeRefusedTest(unittest.TestCase):
         # The one in flight, then three of the new connection.
         self.assertEqual(len(asked), 4)
 
+    def test_only_refusals_of_the_current_connection_are_an_answer(self) -> None:
+        # The watchdog reads True as "the connection is alive" and resets its counters.
+        def drop_and_reconnect(m) -> None:
+            m._on_link_dropped(None, m._generation)
+            m._on_link_up(None, m._generation)
+
+        m, _ = self._late_refusal(drop_and_reconnect)
+        self.assertFalse(_run(m._subscribe_missing()))
+        self.assertTrue(_run(m._subscribe_missing()))
+
     def test_a_reason_code_awscrt_does_not_know_is_not_a_refusal(self) -> None:
         m, _ = self._client({"t": [None]})
         _run(m._subscribe_missing())

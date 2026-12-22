@@ -625,6 +625,7 @@ class _HqdEngine:
         self._depth = 0
         self._failed_terms = 0
         self._worked_terms = 0
+        self._no_results = 0  # expressions that came to NaN, which `_search` reads as 0
 
     def _enter(self) -> None:
         self._depth += 1
@@ -716,6 +717,8 @@ class _HqdEngine:
                 if "remainingTime" in node and "remainingTimeSoftening" not in node:
                     return self._search(self._split_remaining_time(node), rounding)  # @1366055-1366074
                 result = self._calculate(node, rounding)  # @1366075-1366080
+                if _is_number(result) and math.isnan(result):
+                    self._no_results += 1
                 if _truthy(result):
                     return _js_round(result) if _truthy(rounding) else result  # @1366081-1366091
             return 0.0  # @1366284-1366286
@@ -852,6 +855,7 @@ class _HqdEngine:
             if not _truthy(token):
                 return 0.0
             name = token.replace("#", "", 1)  # @1366675-1366679
+            no_results = self._no_results
             try:  # since 2.33.5 a term that throws, or is no finite number, is 0
                 term = _UNDEFINED
                 if not _nullish(self._attributes) and _truthy(_get(self._attributes, name)):
@@ -864,15 +868,17 @@ class _HqdEngine:
                             if _nullish(self._ancillary)
                             else _get(self._ancillary, token)
                         )
-                value = self._search(term)  # @1366716-1366721
+                value = self._search(term)  # @1366716-1366721; 0 for a NaN, noted
             except _JSError:  # not `_FormulaCycle`: decision H2 stands
                 self._failed_terms += 1
                 return 0.0
             if not (_is_number(value) and math.isfinite(value)):
                 self._failed_terms += 1
                 return 0.0
-            if _truthy(term):  # a term nothing files is neither worked out nor failed
-                self._worked_terms += 1
+            if value == 0 and self._no_results > no_results:
+                self._failed_terms += 1  # a 0 that stands for a NaN further down
+            elif _truthy(term) or _is_number(term):  # the number 0 is worked out too;
+                self._worked_terms += 1  # a term nothing files is neither
             return value
 
         try:

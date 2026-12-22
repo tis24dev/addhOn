@@ -282,6 +282,32 @@ class App2335DurationTest(unittest.TestCase):
             63.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
         )
 
+    def test_a_nested_expression_with_no_result_is_a_failed_term(self) -> None:
+        # The search turns the NaN of the leaf "0/0" into 0 before the term sees it.
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        formulas = {
+            "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+            "remainingTimeMainWash": {"prCode": {"default": "0/0"}},
+            "remainingTimeRinse": "{broken",
+        }
+        self.assertEqual(
+            63.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+        )
+        self.assertIsNone(_minutes(formulas, {"prCode": "1"}))
+
+    def test_a_term_that_is_the_number_zero_is_worked_out(self) -> None:
+        catalogue = {"remainingTime": {"typology": "fixed", "fixedValue": "63"}}
+        for zero in ("0", {"prCode": {"default": "0"}}, {"prCode": {"default": "1-1"}}):
+            with self.subTest(zero=zero):
+                formulas = {
+                    "remainingTime": "remainingTimeMainWash+remainingTimeRinse+5",
+                    "remainingTimeMainWash": zero,
+                    "remainingTimeRinse": "{broken",
+                }
+                self.assertEqual(
+                    5.0, _minutes(formulas, {"prCode": "1"}, remaining_times=catalogue)
+                )
+
     def test_a_term_that_is_no_finite_number_counts_as_zero(self) -> None:
         # Infinity and NaN, beside a term that is worked out.
         for expression in ("1/0", "0/0"):

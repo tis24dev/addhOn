@@ -927,7 +927,10 @@ class NativeMqttClient:
         #
         # True when the broker refused something and nothing failed otherwise: it
         # answered, so an empty set is not the dead connection the watchdog rebuilds.
+        # Only about the connection the pass started on: an answer of a lost one says
+        # nothing of the next (`_refusals` is rebound when a connection goes).
         refused = failed = False
+        connection_refusals = self._refusals
         for topic in self._missing_topics():
             # Read before the await: a connection lost meanwhile rebinds it, and the
             # refusal then counts against the old one.
@@ -978,7 +981,7 @@ class NativeMqttClient:
             # watchdog tick re-subscribes the topic on the fresh (empty) set.
             if self._subscribed_topics_set is ref:
                 ref.add(topic)
-        return refused and not failed
+        return refused and not failed and self._refusals is connection_refusals
 
     # Thin compatibility wrappers over the per-topic primitives above. _subscribe_missing
     # is the path used by create()/the watchdog; these keep the per-appliance call shape
@@ -1060,7 +1063,7 @@ class NativeMqttClient:
                         # the counters untouched and let the next tick's not-connected
                         # path count the outage normally.
                         continue
-                    if self._subscribed_topics_set or only_refused:
+                    if self._subscribed_topics_set or only_refused:  # this connection's
                         # At least one topic subscribed, or the broker answered every
                         # one with a refusal -> the connection is ALIVE. Any
                         # topics still missing are appliance-specific (one bad SUBACK),

@@ -750,7 +750,9 @@ class MaskTest(unittest.TestCase):
         keys = forms.ZONE_KEYS
         for name, shown in (
             ("ATW.ZONES.NAME_PLACEHOLDER", True), ("ATW.ROOMS.CATEGORY.X", True),
+            ("ATW.ROOMS.CATEGORY_PLACEHOLDER", True),
             ("ATW. my room", False), ("atw.zones.x", False), ("ATW", False),
+            ("ATW.JOHN.SMITH", False), ("ATW.ZONES.JOHN", False),
             ("Kitchen", False),
         ):
             with self.subTest(name=name):
